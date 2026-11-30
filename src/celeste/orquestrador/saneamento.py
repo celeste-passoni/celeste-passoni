@@ -20,6 +20,21 @@ _TAGS = re.compile(r"</?\s*(?:antml:)?(?:function_calls|function_results|invoke|
 _SUSPEITO = re.compile(r"<\s*/?\s*(?:antml:)?(?:function_calls|invoke|parameter)\b", re.I)
 
 
+# 30/11/2026 (caso real, final 6775): depois de chamar atualizar_status, o modelo escreveu um RELATÓRIO do que fez
+# ("Respondi ao lead com uma despedida educada... **O que ele disse:** ... **Por que esse status:**") e o texto saiu como
+# balão no WhatsApp. A Celeste nunca chama ninguém de "lead", não usa markdown (**) nem fala de status/ferramentas ao lead.
+_RELATORIO = re.compile(
+    r"\*\*|\b(?:o|ao|do|da|pelo|para o|esse|este|um) lead\b|\blead (?:disse|respondeu|recusou|pediu|não|nao)\b"
+    r"|\bmarquei (?:a conversa|como|o status)|\b(?:atualizei|registrei|alterei|mudei) o status|\bpor que esse status"
+    r"|\bo que (?:ele|ela) disse\s*:|\bo que eu enviei\s*:|\bsinalizei (?:a|para) (?:revis|equipe)|\bferramenta\b"
+    r"|\bstatus (?:\"|“|')", re.I)
+
+
+def e_relatorio_interno(balao: str) -> bool:
+    """True se o balão é texto interno (relatório do que a IA fez, explicação de status) e nunca deve ir para o lead."""
+    return bool(_RELATORIO.search(balao or ""))
+
+
 def tem_marcacao(texto: str) -> bool:
     """True se o texto contém marcação de chamada de ferramenta (nunca deve ir para o lead)."""
     return bool(_SUSPEITO.search(texto or ""))

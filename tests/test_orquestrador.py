@@ -987,6 +987,28 @@ def test_motor_regera_uma_vez_se_sobrou_so_marcacao():
     assert "[sistema]" in cliente.beta.messages.create.call_args.kwargs["messages"][-1]["content"]
 
 
+def test_motor_filtra_relatorio_interno_depois_da_ferramenta():
+    """30/11/2026 (final 6775): depois de atualizar_status o modelo escreveu um relatório do que fez e ele saiu no WhatsApp."""
+    from celeste.orquestrador import saneamento
+    relatorio = ('Respondi ao lead com uma despedida educada, sem insistir, e marquei a conversa como "Irá nos retornar", sem data de retorno.\n\n'
+                 '- **O que ele disse:** recusou a consulta porque mora na Baixada.\n- **Por que esse status:** ele não pediu data.')
+    cliente = MagicMock()
+    cliente.beta.messages.create.side_effect = [
+        _resp("tool_use", [SimpleNamespace(type="text", text="Imagina, não precisa se desculpar!\n---\nFico à disposição! 💛"),
+                           SimpleNamespace(type="tool_use", id="t1", name="atualizar_status", input={"status": "Irá nos retornar", "data_retorno": ""})]),
+        _resp("end_turn", [SimpleNamespace(type="text", text=relatorio)]),
+    ]
+    conv = {"id": "c1", "contato": "55", "nome": "Oi"}
+    ctx = _ctx(conv); ctx.atualizar = lambda campos: conv.update(campos)
+    res = motor.Motor(cliente=cliente).responder("leads_perdidos", conv, [{"role": "user", "content": "Sou da baixada e sem tempo"}], ctx)
+    assert res.baloes == ["Imagina, não precisa se desculpar!", "Fico à disposição! 💛"]
+    assert any(f["nome"] == "filtro_relatorio_interno" for f in res.ferramentas) and conv["status"] == "Irá nos retornar"
+    # mensagens normais da Celeste passam (varredura das 1.923 mensagens enviadas até 30/11: só o caso real foi pego)
+    for ok in ("Qual o status do seu tratamento hoje?", "Sua consulta está confirmada para terça às 15h.", "*Endereço:* Rua Tabapuã",
+               "Muitos pacientes nossos não moram na capital."):
+        assert not saneamento.e_relatorio_interno(ok), ok
+
+
 def test_confirmar_presenca_simulado_envia_texto_e_video(monkeypatch):
     from celeste.orquestrador import app as oapp
     monkeypatch.setattr(oapp, "_cfg_atendimento", lambda: {"modo": "teste", "numeros_teste": ["5511900000001"], "numeros_teste_escrita_real": []})
