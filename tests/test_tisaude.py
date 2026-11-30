@@ -99,9 +99,19 @@ def test_editar_envia_payload_completo_com_convenio(cli):
     c, sess = cli
     atual = {"id": 1, "data": "2026-10-27", "hora": "17:00:00", "idPcte": 6436, "idCalendario": 36, "idProcedimento": 264,
              "local": 1, "obs": "x", "status": 0}
-    sess.request.side_effect = [Resp(atual), Resp({"ok": 1}), Resp({**atual, "status": 3})]
+    sess.request.side_effect = [Resp(atual), Resp(atual), Resp({"ok": 1}), Resp({**atual, "status": 3})]   # 1º GET: já confirmada?
     volta = c.confirmar_presenca(1)
-    body = sess.request.call_args_list[1].kwargs["data"]
+    body = sess.request.call_args_list[2].kwargs["data"]
     assert body == {"data": "27/10/2026", "hora": "17:00:00", "idpcte": 6436, "idCalendario": 36, "idProcedimento": 264,
                     "local": 1, "observacoes": "x", "idConvenio": 1, "status": 3}
     assert volta["status"] == 3
+
+
+def test_confirmar_ja_confirmada_nao_edita(cli):
+    """30/11/2026: o editar troca a data da marcação; consulta já Confirmada (pela recepção) não é editada de novo."""
+    c, sess = cli
+    atual = {"id": 1, "data": "2026-12-01", "hora": "13:00:00", "status": 3, "marcacao": "2026-11-17 11:23:39"}
+    sess.request.side_effect = [Resp(atual)]
+    volta = c.confirmar_presenca(1)
+    assert sess.request.call_count == 1 and sess.request.call_args.args[0] == "GET"
+    assert volta["marcacao"] == "2026-11-17 11:23:39"

@@ -359,6 +359,12 @@ class TiSaude:
         return self.detalhe_agendamento(id_agendamento)
 
     def confirmar_presenca(self, id_agendamento: int) -> dict:
+        # 30/11/2026: o `editar` da API troca a data da marcação (`marcacao`) pelo momento da edição, e não aceita enviar a
+        # data original (testado: `marcacao`, `dataMarcacao` etc. são ignorados). Se a consulta já está Confirmada (a recepção
+        # confirmou pela tela), não edita nada, para não trocar a data da marcação à toa.
+        a = self.detalhe_agendamento(id_agendamento)
+        if a.get("status") == 3:
+            return a
         return self._editar_completo(id_agendamento, status=3)
 
     def reagendar(self, id_agendamento: int, data: date, hora: str) -> dict:

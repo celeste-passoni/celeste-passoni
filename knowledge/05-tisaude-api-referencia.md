@@ -126,6 +126,8 @@ campos opcionais: data (dd/mm/YYYY), hora (HH:ii:ss), idpcte, idCalendario, idPr
 > **Teste 2 (22/09/2026, id 47186713):** com payload completo, `hora` e demais campos se mantêm em 0 → 3 → −2, e o horário volta ao `horasDisponiveis` após −2. Porém `idConvenio` foi para `null` mesmo assim — o `editar` não herda o convênio. **Teste 3 (mesmo id): enviando `idConvenio=1` no `editar`, o convênio é aceito e preservado.**
 >
 > **Payload final e validado do `editar`:** `data` (dd/mm/YYYY), `hora` (HH:MM:SS), `idpcte`, `idCalendario`, `idProcedimento`, `local=1`, `observacoes`, **`idConvenio=1`**, `status`. Outros fatos do retorno: `duracao: 60` e `horafinal` (consulta = 60 min); `link_agendamento` (`https://tisau.de/...`, link curto para o paciente); `observacoes` vem `null` no POST — o texto está em `obs` no `GET /agendamento/{id}`; `marcacao` é atualizada a cada edição (= última modificação; guardar a data de criação no nosso banco).
+>
+> **Teste de 30/11/2026 (id 47189302):** enviar a data original no `editar` (`marcacao`, `dataMarcacao`, `data_marcacao`, `datamarcacao`, `dataCadastro`) não adianta: a API ignora e grava o momento da edição. Edições feitas pela recepção na tela NÃO trocam a `marcacao`. Por isso a confirmação da Celeste só edita quando a consulta ainda não está Confirmada (status 3); remarcar e cancelar pela API continuam trocando a data (só o suporte do TI Saúde resolve).
 
 ### 3.5 Horários disponíveis (API do Paciente) — **VALIDADO em 22/09/2026**
 ```
