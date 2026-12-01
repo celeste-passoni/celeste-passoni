@@ -165,7 +165,7 @@ GET /rest/agenda/profissional/{idUsuarioProfissional}?hash=HASH_PAC   → dias[]
 | Financeiro | `GET /financeiro/receitas`, `/despesas`, `/boletos` (`inicio`, `fim`, `status`) | painel financeiro (já no pipeline) |
 | API do Paciente — auth | `POST /rest/login`, `POST /rest/cadastro?v=2`, `/rest/cadastrosms`, `/rest/novasenha`, `/rest/senha/sms`, `/rest/senha/reset`, `GET|POST /rest/paciente/termodeuso` (todos com `hash=HASH_PAC`) | não usar (fluxo de app do paciente) |
 | API do Paciente — util | **`GET /rest/paciente/cpf/{cpf}?hash=HASH_PAC`** — "verifica se o paciente existe na clínica" | **dedup rápido antes de `criar_paciente`** (validar em teste) |
-| API do Paciente — perfil | `GET /rest/paciente/dadospessoais`, `POST /rest/paciente/edita`, `GET /rest/paciente/agendamentos`, `POST /rest/paciente/agendamento/status` (`estado` 3 ou −2, `cliente=12054`) | alternativa para confirmar/desmarcar como paciente |
+| API do Paciente — perfil | `GET /rest/paciente/dadospessoais`, `POST /rest/paciente/edita`, `GET /rest/paciente/agendamentos`, `POST /rest/paciente/agendamento/status` (`estado` 3 ou −2, `cliente=12054`) | **não serve para a IA (testado em 30/11 e 01/12/2026):** nesse host o caminho só aceita GET (POST dá 405) e, com o token da integração, responde 400 "Unable to update" mesmo numa troca real de Agendado para Confirmado. A API do Paciente trata o token como o login de um paciente e só altera agendamento do próprio paciente logado. |
 
 ## 7. Fluxo final das ferramentas da IA
 
