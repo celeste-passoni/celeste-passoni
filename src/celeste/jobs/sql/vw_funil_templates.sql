@@ -16,6 +16,10 @@
 -- esteira (etapa T1, T2 ou T3) enviado antes da primeira resposta escrita dele. Retomada, recontato e retorno combinado não
 -- recebem o texto livre (vai para o template da esteira anterior), para o total da tabela T1–T3 bater com o gráfico de status.
 -- tipo_resposta continua sendo a resposta a cada envio.
+-- Linhas 'Base' (02/12/2026, pedido da clínica): 1 linha por lead × mês em que ele esteve na base de 90 a 120 dias da Celeste
+-- (automacoes.resgate_leads_diario, frente 'Perdidos IA', D-1), com etapa 'Base', etapa_ordem 99 (fora da matriz T1–T3) e a
+-- coluna data_na_base (1º dia do lead na base naquele mês). "Leads disponibilizados no mês" = quem esteve na base no mês ou
+-- recebeu template no mês. Todas as flags do funil são FALSE nessas linhas.
 -- Gerada pelo espelho noturno (celeste.jobs.espelho); a fonte é este arquivo no repositório.
 WITH
 etapas AS (
@@ -37,6 +41,13 @@ disp AS (   -- base da Celeste no funil da clínica
   FROM `vertical-theory-489419-a7.automacoes.leads_disponibilizados_diario`
   WHERE frente = 'Perdidos IA' AND data_disponibilizacao < CURRENT_DATE('America/Sao_Paulo')   -- D-1
   GROUP BY contato
+),
+base_mes AS (   -- 02/12/2026: leads na base diária da Celeste, por mês (D-1)
+  SELECT CAST(contato AS STRING) AS contato, DATE_TRUNC(data_execucao, MONTH) AS mes, MIN(data_execucao) AS data_na_base
+  FROM `vertical-theory-489419-a7.automacoes.resgate_leads_diario`
+  WHERE frente = 'Perdidos IA' AND data_execucao < CURRENT_DATE('America/Sao_Paulo')   -- D-1
+    AND CAST(contato AS STRING) NOT IN (SELECT contato FROM teste)
+  GROUP BY 1, 2
 ),
 optout AS (
   SELECT CAST(celular AS STRING) AS contato FROM `vertical-theory-489419-a7.ia_atendimento.leads` WHERE opt_out
@@ -283,7 +294,8 @@ SELECT
   vl.data_venda,
   COALESCE(vl.faturamento, 0) AS faturamento,
   DATE_SUB(CURRENT_DATE('America/Sao_Paulo'), INTERVAL 1 DAY) AS dados_ate,
-  CURRENT_TIMESTAMP() AS calculado_em
+  CURRENT_TIMESTAMP() AS calculado_em,
+  CAST(NULL AS DATE) AS data_na_base
 FROM linhas l
 LEFT JOIN disp d ON d.contato = l.contato
 LEFT JOIN etapas et ON et.codigo = l.codigo
@@ -294,3 +306,16 @@ LEFT JOIN marc_atrib ma ON ma.wamid = l.wamid
 LEFT JOIN venda_lead vl ON vl.contato = ma.contato
 LEFT JOIN status_lead sl ON sl.contato = l.contato
 LEFT JOIN tl_atrib ta ON ta.wamid = l.wamid
+UNION ALL
+-- linhas 'Base': o lead esteve na base da Celeste naquele mês (mesma ordem de colunas do SELECT acima)
+SELECT
+  b.contato, COALESCE(sl.status_lead, 'Não contatado'), d.data_disponibilizacao, DATE_TRUNC(d.data_disponibilizacao, MONTH),
+  'Base', 99, NULL, NULL, NULL, NULL, NULL, NULL, NULL,                       -- etapa … envio_na_etapa
+  TRUE, FALSE, NULL, NULL, NULL, NULL,                                         -- disponibilizado … status_entrega
+  FALSE, FALSE, FALSE, FALSE, NULL, NULL, NULL, NULL,                          -- entregue … tipo_resposta
+  FALSE, FALSE, FALSE, NULL,                                                   -- com_interesse … mensagens_do_lead
+  FALSE, NULL, NULL, FALSE, FALSE, FALSE, NULL, FALSE, NULL, 0,                -- marcou … faturamento
+  DATE_SUB(CURRENT_DATE('America/Sao_Paulo'), INTERVAL 1 DAY), CURRENT_TIMESTAMP(), b.data_na_base
+FROM base_mes b
+LEFT JOIN disp d ON d.contato = b.contato
+LEFT JOIN status_lead sl ON sl.contato = b.contato
