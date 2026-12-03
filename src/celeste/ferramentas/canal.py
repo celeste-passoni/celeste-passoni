@@ -210,6 +210,15 @@ class CanalMktZap:
         log.warning("atendimento %s estava com o operador %s; liberado para a Celeste", h.get("protocol"), self.operador_removido)
         h["operator_assigned_id"] = None
 
+    def trazer_para_celeste(self) -> bool:
+        """Atendimento aberto que está em outro setor vem para o da Celeste, sem operador (03/12/2026: só conversa de TESTE que
+        começou com o número de teste escrevendo "do nada"). Devolve se o atendimento ficou no setor da Celeste."""
+        if not self.atendimento:
+            return False
+        self.garantir_setor_celeste()
+        self.liberar_operador()
+        return int(self.atendimento.get("sector_id") or 0) == int(cfg()["setor_celeste_id"])
+
     def passar_para_equipe(self, telefone: str) -> dict:
         """Lead encaminhado: vai para o setor de passagem e sai do modo automático (entra na distribuição da equipe)."""
         h = self.atendimento or self.localizar_atendimento(telefone)

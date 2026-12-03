@@ -345,6 +345,25 @@ def test_gateway_nao_reabre_conversa_ja_passada_para_a_equipe(gw):
     assert gw.agendados == [] and gw.db.store["conversas"]["c1"]["aberta"] is False
 
 
+def test_gateway_numero_de_teste_escrevendo_do_nada_abre_conversa_de_teste_no_oficial(gw):
+    """03/12/2026: número de teste não precisa de template para a Celeste responder no número oficial."""
+    gw.db.store["config"] = {"atendimento": {"numeros_teste": ["5511999990000"]}}
+    gw._processar(_ev(NUM_OFICIAL))
+    (cid, conv), = gw.db.store["conversas"].items()
+    assert gw.agendados == [cid] and conv["canal"] == "mktzap" and conv["teste"] is True and conv["frente"] == "leads_perdidos"
+    gw._processar(_ev(NUM_OFICIAL, de="5511988887777", wamid="wamid.2"))       # quem não é teste continua descartado
+    assert len(gw.db.store["conversas"]) == 1
+
+
+def test_gateway_numero_de_teste_ja_passado_para_a_equipe_continua_com_as_pessoas(gw):
+    agora = datetime.now(timezone.utc)
+    gw.db.store["config"] = {"atendimento": {"numeros_teste": ["5511999990000"]}}
+    gw.db.store["conversas"] = {"c1": {"contato": "5511999990000", "aberta": False, "canal": "mktzap", "status": "Encaminhado à recepção",
+                                       "ultima_msg_celeste_em": agora}}
+    gw._processar(_ev(NUM_OFICIAL))
+    assert gw.agendados == [] and len(gw.db.store["conversas"]) == 1
+
+
 # ----------------------------------------------------------------- orquestrador
 @pytest.fixture
 def orq(monkeypatch):
@@ -380,6 +399,27 @@ def test_orquestrador_responde_no_setor_e_grava_o_atendimento(orq):
     assert orq._bloqueio_mktzap(ref, conv, CanalFalso()) is None
     assert conv["mktzap_history_id"] == 10
     assert orq._bloqueio_mktzap(ref, {"contato": "x"}, orq.meta.Meta.__new__(orq.meta.Meta)) is None   # número atual: sem checagem
+
+
+def test_orquestrador_traz_atendimento_de_teste_para_o_setor_da_celeste(orq):
+    """03/12/2026: conversa de TESTE fora do setor é movida; lead real fora do setor continua sem resposta."""
+    class CanalQueMove(CanalFalso):
+        def __init__(self): super().__init__(False, "atendimento no setor 38306, fora do setor da Celeste"); self.moveu = 0
+        def trazer_para_celeste(self): self.moveu += 1; return True
+    ref, mt = MagicMock(), CanalQueMove()
+    assert orq._bloqueio_mktzap(ref, {"contato": "5511999990000", "canal": "mktzap", "id": "c1", "teste": True}, mt) is None and mt.moveu == 1
+    mt2 = CanalQueMove()
+    r = orq._bloqueio_mktzap(MagicMock(), {"contato": "5511999990000", "canal": "mktzap", "id": "c2"}, mt2)
+    assert "fora do setor" in r["ignorado"] and mt2.moveu == 0
+
+
+def test_trazer_para_celeste_move_o_setor_e_tira_a_atendente():
+    mz = MZ([_atendimento(10, setor=SETOR_PASSAGEM)])
+    cz = _canal(mz, {"contato": "5511999990000"})
+    assert cz.trazer_para_celeste() is False                      # sem atendimento localizado, não mexe em nada
+    ok, _ = cz.confirmar_atendimento("5511999990000")
+    assert ok is False and cz.trazer_para_celeste() is True
+    assert any(c[0] == "setor" and c[2] == SETOR_CELESTE for c in mz.chamadas)
 
 
 def test_passagem_no_fim_da_resposta_vira_modo_humano(orq):

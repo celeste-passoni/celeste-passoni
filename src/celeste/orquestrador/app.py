@@ -899,6 +899,13 @@ def _bloqueio_mktzap(ref, conv: dict, mt) -> dict | None:
         ok, motivo = mt.confirmar_atendimento(destino(conv))
     except Exception as e:   # noqa: BLE001  (MarketZap fora do ar: não responde agora; a mensagem fica pendente no histórico)
         ok, motivo = False, f"falha ao consultar o MarketZap: {str(e)[:160]}"
+    if not ok and conv.get("teste") and hasattr(mt, "trazer_para_celeste"):
+        # 03/12/2026: número de teste que escreveu "do nada" ao número oficial cai no setor que o MarketZap escolher;
+        # o atendimento vem para o setor da Celeste (só conversa de teste; lead real fora do setor continua sem resposta)
+        try:
+            ok = bool(mt.trazer_para_celeste())
+        except Exception as e:   # noqa: BLE001
+            motivo = f"{motivo}; falha ao mover o atendimento de teste: {str(e)[:120]}"
     if not ok:
         ref.set({"pendente_resposta": False, "mktzap_bloqueio": motivo, "mktzap_bloqueio_em": datetime.now(timezone.utc)}, merge=True)
         log.warning("conversa %s sem resposta: %s", conv.get("id"), motivo)

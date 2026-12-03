@@ -72,7 +72,7 @@ def _processar(ev: dict) -> None:
         return
     telefone = ev["de"]
     if origem == "mktzap":
-        conv_ref = _conversa_mktzap(telefone)
+        conv_ref = _conversa_mktzap(telefone, ev.get("nome"))
         if conv_ref is None:
             return   # não é conversa da Celeste: o MarketZap cuida; nada é gravado
     else:
@@ -183,16 +183,28 @@ def _aberta_do_canal(numeros: list[str], telefone: str, nome_canal: str):
     return None
 
 
-def _conversa_mktzap(telefone: str):
-    """Conversa da Celeste no número oficial: aberta, ou fechada há pouco (reaberta como no número atual). Nunca cria conversa:
-    no MarketZap a Celeste só atende quem ela mesma abordou por template (decisão de 25/11/2026)."""
+def _conversa_mktzap(telefone: str, nome: str | None = None):
+    """Conversa da Celeste no número oficial: aberta, ou fechada há pouco (reaberta como no número atual). Não cria conversa de
+    lead: no MarketZap a Celeste só atende quem ela mesma abordou por template (decisão de 25/11/2026). Exceção (03/12/2026):
+    número de TESTE que escreve "do nada" ganha uma conversa nova de teste, como no número atual."""
     numeros = telefones.variantes(telefone)
     achada = _aberta_do_canal(numeros, telefone, "mktzap")
     if achada is not None:
         return achada
     recente = _conversa_fechada_recente(numeros, "mktzap")
-    if recente is None or (recente.to_dict() or {}).get("status") == "Encaminhado à recepção":
+    if recente is not None and (recente.to_dict() or {}).get("status") == "Encaminhado à recepção":
         return None   # lead já passado para a equipe: a conversa segue com as pessoas no MarketZap
+    if recente is None:
+        cfg = db.collection("config").document("atendimento").get().to_dict() or {}
+        testes = {str(x) for x in (cfg.get("numeros_teste") or [])}
+        base = next((n for n in numeros if n in testes), None)
+        if base is None:
+            return None   # não é conversa da Celeste nem número de teste: o MarketZap cuida
+        ref = db.collection("conversas").document()
+        ref.set({"contato": base, "wa_id": telefone if telefone != base else None, "nome": nome, "frente": "leads_perdidos",
+                 "campanha": None, "modo": "ia", "status": "Em conversa", "aberta": True, "criado_em": firestore.SERVER_TIMESTAMP,
+                 "origem": "espontaneo", "teste": True, "canal": "mktzap"})
+        return ref
     campos = {"aberta": True, "reaberta_em": firestore.SERVER_TIMESTAMP}
     if (recente.to_dict() or {}).get("contato") != telefone:
         campos["wa_id"] = telefone
