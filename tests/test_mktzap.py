@@ -208,10 +208,15 @@ def test_texto_e_imagem_vao_para_o_atendimento():
     assert ("texto", 10, "Oi") in mz.chamadas and ("midia", 10, "image", "https://x/foto.jpg") in mz.chamadas
 
 
-def test_video_vai_como_link_ou_pela_meta(monkeypatch):
+def test_video_vai_pelo_mktzap_como_link_ou_pela_meta(monkeypatch):
     mz = MZ([_atendimento(10)])
     leitor = MagicMock(); leitor.enviar_video_link.return_value = "wamid.V"
     cz = _canal(mz, {"contato": "5511999990000", "mktzap_history_id": 10}, leitor)
+    monkeypatch.setitem(config.parametros()["mktzap"], "video", "mktzap")   # 03/12/2026: vídeo de verdade pelo MarketZap
+    assert cz.enviar_video_link("5511999990000", "https://x/v.mp4").startswith("mktzap-")
+    assert ("midia", 10, "video", "https://x/v.mp4") in mz.chamadas and not leitor.enviar_video_link.called
+    assert not any(c[0] == "texto" for c in mz.chamadas)
+    monkeypatch.setitem(config.parametros()["mktzap"], "video", "link")
     cz.enviar_video_link("5511999990000", "https://x/v.mp4")
     assert ("texto", 10, "https://x/v.mp4") in mz.chamadas and not leitor.enviar_video_link.called
     monkeypatch.setitem(config.parametros()["mktzap"], "video", "meta")
@@ -485,13 +490,23 @@ def test_emoji_conta_como_dois_e_palavra_gigante_e_cortada():
     assert "".join(dividir_texto("x" * 25, 10)) == "x" * 25
 
 
-def test_enviar_texto_longo_vira_varias_mensagens_no_mesmo_atendimento():
+def test_enviar_texto_longo_vira_varias_mensagens_no_mesmo_atendimento(monkeypatch):
     mz = MZ([_atendimento(10)])
     cz = _canal(mz, {"contato": "5511999990000", "mktzap_history_id": 10})
+    monkeypatch.setitem(config.parametros()["mktzap"], "limite_texto", 250)
     texto = ("Frase de teste com algum tamanho razoável. " * 12).strip()
     cz.enviar_texto("5511999990000", texto)
     textos = [c[2] for c in mz.chamadas if c[0] == "texto"]
     assert len(textos) >= 2 and all(len(t) <= 250 for t in textos) and " ".join(textos) == texto
+
+
+def test_texto_ate_o_limite_novo_sai_em_uma_mensagem_so():
+    """03/12/2026: o MarketZap subiu o limite para 4000; a Celeste só divide acima de mktzap.limite_texto (3900)."""
+    mz = MZ([_atendimento(10)])
+    cz = _canal(mz, {"contato": "5511999990000", "mktzap_history_id": 10})
+    texto = ("Frase de teste com algum tamanho razoável. " * 40).strip()   # ~1.700 caracteres
+    cz.enviar_texto("5511999990000", texto)
+    assert [c[2] for c in mz.chamadas if c[0] == "texto"] == [texto]
 
 
 def test_emoji_do_fim_nao_vira_mensagem_sozinha():

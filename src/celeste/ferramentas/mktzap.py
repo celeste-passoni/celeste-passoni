@@ -133,7 +133,7 @@ class MktZap:
         return self._req("POST", f"/company/{self.empresa}/history/{history_id}/send-message-waent", json={"type": "text", "message": texto})
 
     def enviar_midia(self, history_id: int, tipo: str, url: str, legenda: str = "", nome: Optional[str] = None) -> dict:
-        """tipo = 'image' | 'document' (a API não envia vídeo nem áudio)."""
+        """tipo = 'image' | 'document' | 'video' (vídeo aceito desde 03/12/2026; áudio não)."""
         media: dict[str, Any] = {"type": tipo, "url": url}
         if legenda:
             media["caption"] = legenda

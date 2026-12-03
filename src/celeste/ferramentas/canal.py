@@ -249,9 +249,14 @@ class CanalMktZap:
         return self._novo_id()
 
     def enviar_video_link(self, para: str, url: str, legenda: str = "") -> str:
-        """A API do MarketZap não envia vídeo: 'link' manda o link em texto (fica no MarketZap); 'meta' manda o vídeo pela Meta."""
-        if cfg().get("video") == "meta":
+        """'mktzap' (03/12/2026: o MarketZap liberou media.type "video" no send-message-waent) manda o vídeo de verdade, pelo
+        MarketZap; 'link' manda o link em texto; 'meta' manda o vídeo pela Meta (sem permissão no número oficial)."""
+        modo = cfg().get("video")
+        if modo == "meta":
             return self.meta().enviar_video_link(para, url, legenda)
+        if modo == "mktzap":
+            self.mz.enviar_midia(self._history_id(para), "video", url, legenda)
+            return self._novo_id()
         return self.enviar_texto(para, f"{legenda}\n\n{url}" if legenda else url)
 
     def enviar_video(self, para: str, media_id: str, legenda: str = "") -> str:

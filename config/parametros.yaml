@@ -541,9 +541,9 @@ mktzap:
   setor_celeste_id: 40523               # "Celeste Maria | IA": todo template da Celeste abre (ou move) o atendimento para cá
   setor_passagem_id: 38306              # "Comercial - resgate": para onde vai o lead quando a Celeste passa para a equipe
   atendimento_automatico: true          # is_auto no send-hsm: o atendimento fica sem operador (confirmar no 1º teste)
-  video: "link"                         # "link" = texto com o link do vídeo (fica no MarketZap) | "meta" = vídeo direto pela Meta (não aparece no MarketZap)
+  video: "mktzap"                       # 03/12/2026: "mktzap" = vídeo de verdade pelo MarketZap (media.type video, liberado pelo suporte e testado) | "link" = texto com o link do vídeo | "meta" = vídeo direto pela Meta (sem permissão no número oficial)
   templates: {}                         # nome do template na Meta atual → nome no número oficial, quando forem diferentes
-  limite_texto: 250                     # send-message-waent recusa > 255 caracteres (25/11/2026); acima disso, mensagens seguidas
+  limite_texto: 3900                    # 03/12/2026: o suporte subiu o limite do send-message-waent de 255 para 4000 (testado: 4000 passa, 4096 dá 422); acima disso, mensagens seguidas
   procurar_atendimento_minutos: 30      # janela da busca do atendimento pelo telefone (updatedFrom), quando não há contact_id
 
 disparos:
