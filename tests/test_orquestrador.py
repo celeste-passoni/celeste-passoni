@@ -134,6 +134,12 @@ def test_contexto_e_prompt_mandam_confirmar_o_paciente_pelo_cpf():
     assert "confirme antes de encaminhar" in prompt.camadas_estaveis("leads_perdidos")
 
 
+def test_prompt_trata_reclamacao_de_excesso_de_mensagens_como_opt_out():
+    """04/12/2026 (clínica): 'como vocês são chatos' = desculpa em um balão + registrar_opt_out, sem 'se preferir, deixo de enviar'."""
+    p = prompt.camadas_estaveis("leads_perdidos")
+    assert "Reclamação do excesso de mensagens é pedido de saída" in p and "chame `registrar_opt_out` na mesma resposta" in p
+
+
 def test_schemas_estritos():
     for f in ferramentas_ia.FERRAMENTAS:
         assert f["strict"] is True
