@@ -103,7 +103,9 @@ def contexto_lead(conversa: dict) -> str:
                       "Antes de agendar, pergunte com naturalidade se já é paciente da clínica e peça o CPF; chame buscar_paciente com o CPF (é o CPF que identifica a pessoa, não o telefone). "
                       "Nunca diga que o CPF 'está vinculado a outra pessoa' sem o resultado de buscar_paciente. Só se o CPF não existir, faça o pré-cadastro e use criar_paciente.")
     elif conversa.get("paciente_tisaude_ausente"):
-        linhas.append("- TI Saúde: número NÃO cadastrado (já verificado pelo sistema). Não chame buscar_paciente; faça o pré-cadastro antes de agendar.")
+        linhas.append("- TI Saúde: número NÃO cadastrado (já verificado pelo sistema). Não chame buscar_paciente; faça o pré-cadastro antes de agendar. "
+                      "Exceção: se o lead disser que já é paciente ou que já faz tratamento na clínica, peça o CPF e chame buscar_paciente com ele "
+                      "(o cadastro pode estar em outro telefone); só encaminhe à recepção se o cadastro for encontrado.")
     extras = conversa.get("pacientes_adicionais") or []
     if extras:
         linhas.append("- OUTROS PACIENTES já cadastrados nesta conversa (cada um com o próprio cadastro; para agendar para eles, use o id deles): "

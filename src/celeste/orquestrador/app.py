@@ -174,9 +174,11 @@ def responder(p: Pedido):
     # a geração sozinha leva 5–30 s, então na prática a espera extra só existe quando o modelo respondeu muito rápido)
     if SIMULAR_DELAY:
         time.sleep(max(0.0, motor.delay_humano(fora_horario=not _horario_comercial()) - (time.time() - inicio)))
-    if ref.get().to_dict().get("debounce_versao") != p.versao:
+    if ref.get().to_dict().get("debounce_versao") != p.versao and not ctx.encerrar:
         log.info("mensagem nova chegou durante a geração; resposta descartada (conversa %s)", p.conversa_id)
         return {"ok": True, "ignorado": "regerar"}   # mídia só é marcada como enviada depois do envio real (_atualizar_conversa)
+    # 04/12/2026: se esta resposta já ENCERROU a conversa (encaminhou à recepção ou registrou opt-out), ela sai mesmo com mensagem nova:
+    # a conversa está fechada, a tarefa seguinte é ignorada e o lead ficaria sem o aviso da passagem (caso real de 04/12)
 
     # Regra da clínica (15/10/2026): no máximo 3 envios seguidos, contando fotos e vídeos. Com mídia, a ordem é
     # 1º balão (anuncia) → mídia → resto do texto. Sem mídia: até 3 balões.

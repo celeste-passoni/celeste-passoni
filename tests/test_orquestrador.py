@@ -103,6 +103,37 @@ def test_encaminhar_encerra_e_avisa():
     assert ctx.encerrar and ctx.avisar_recepcao.called
 
 
+def test_paciente_em_tratamento_so_encaminha_com_cadastro_confirmado():
+    """04/12/2026 (clínica): 'tenho tratamento aí' não basta; a Celeste confirma no TI Saúde antes de passar para a recepção."""
+    ctx = _ctx({"id": "c1", "frente": "leads_perdidos", "paciente_tisaude_ausente": True})
+    pedido = {"motivo": "paciente_em_tratamento", "resumo": "diz que trata na clínica", "cpf_pedido_e_nao_informado": False}
+    saida, erro = ferramentas_ia.executar("encaminhar_recepcao", pedido, ctx)
+    assert erro and "CPF" in saida and not ctx.encerrar and not ctx.avisar_recepcao.called
+    # CPF sem cadastro: não é paciente, não vai para a recepção; a Celeste agenda
+    ctx.ts.buscar_paciente.return_value = None
+    s2, _ = ferramentas_ia.executar("buscar_paciente", {"cpf": "111.444.777-35", "nome_completo": ""}, ctx)
+    assert "NÃO é paciente" in s2 and ctx.conversa["cpf_sem_cadastro"] is True
+    s3, erro3 = ferramentas_ia.executar("encaminhar_recepcao", pedido, ctx)
+    assert erro3 and "não é paciente" in s3 and not ctx.encerrar
+    # cadastro confirmado (pelo telefone ou pelo CPF): encaminha
+    ctx2 = _ctx({"id": "c2", "frente": "leads_perdidos", "id_paciente_tisaude": 123})
+    _, erro4 = ferramentas_ia.executar("encaminhar_recepcao", pedido, ctx2)
+    assert not erro4 and ctx2.encerrar and ctx2.avisar_recepcao.called
+    # lead não informou o CPF depois de pedido: encaminha, com o aviso de cadastro não confirmado no resumo
+    ctx3 = _ctx({"id": "c3", "frente": "leads_perdidos", "paciente_tisaude_ausente": True})
+    _, erro5 = ferramentas_ia.executar("encaminhar_recepcao", {**pedido, "cpf_pedido_e_nao_informado": True}, ctx3)
+    assert not erro5 and ctx3.encerrar and "NÃO confirmado" in ctx3.avisar_recepcao.call_args.args[1]
+    # os outros motivos continuam sem exigir confirmação
+    ctx4 = _ctx({"id": "c4", "frente": "leads_perdidos", "paciente_tisaude_ausente": True})
+    _, erro6 = ferramentas_ia.executar("encaminhar_recepcao", {"motivo": "pediu_pessoa", "resumo": "x", "cpf_pedido_e_nao_informado": False}, ctx4)
+    assert not erro6 and ctx4.encerrar
+
+
+def test_contexto_e_prompt_mandam_confirmar_o_paciente_pelo_cpf():
+    assert "só encaminhe à recepção se o cadastro for encontrado" in open(prompt.__file__, encoding="utf-8").read()
+    assert "confirme antes de encaminhar" in prompt.camadas_estaveis("leads_perdidos")
+
+
 def test_schemas_estritos():
     for f in ferramentas_ia.FERRAMENTAS:
         assert f["strict"] is True

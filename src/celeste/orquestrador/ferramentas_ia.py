@@ -72,11 +72,12 @@ FERRAMENTAS: list[dict] = [
          "solucao_oferecida": {"type": "string", "description": "o que você ofereceu para resolver o motivo (ex.: 'remarcar para sexta 10h ou 15h')"},
          "lead_confirmou_apos_solucao": {"type": "boolean", "description": "true só se o lead, DEPOIS de ouvir a solução, repetiu que quer cancelar"}},
          "required": ["id_agendamento", "motivo_do_lead", "solucao_oferecida", "lead_confirmou_apos_solucao"], "additionalProperties": False}},
-    {"name": "encaminhar_recepcao", "description": "Encerra a conversa encaminhando o lead à recepção humana (só nos 4 motivos permitidos). Avisa a equipe pelo WhatsApp com um resumo.",
+    {"name": "encaminhar_recepcao", "description": "Encerra a conversa encaminhando o lead à recepção humana (só nos 4 motivos permitidos). Avisa a equipe pelo WhatsApp com um resumo. O motivo paciente_em_tratamento só vale com o cadastro CONFIRMADO no TI Saúde (pelo contexto ou por buscar_paciente com o CPF): a palavra do lead não basta; chamar antes de confirmar devolve erro.",
      "strict": True, "input_schema": {"type": "object", "properties": {
          "motivo": {"type": "string", "enum": ["paciente_em_tratamento", "assunto_clinico", "reclamacao_reembolso", "pediu_pessoa"]},
-         "resumo": {"type": "string", "description": "3 linhas para a recepção: quem é, o que quer, o que já foi dito"}},
-         "required": ["motivo", "resumo"], "additionalProperties": False}},
+         "resumo": {"type": "string", "description": "3 linhas para a recepção: quem é, o que quer, o que já foi dito"},
+         "cpf_pedido_e_nao_informado": {"type": "boolean", "description": "true só se você JÁ pediu o CPF para confirmar o cadastro e o lead respondeu que não sabe ou não quis informar; nos demais casos, false"}},
+         "required": ["motivo", "resumo", "cpf_pedido_e_nao_informado"], "additionalProperties": False}},
     {"name": "registrar_opt_out", "description": "Marca que o lead não quer mais receber mensagens. Encerra a conversa.",
      "strict": True, "input_schema": {"type": "object", "properties": {"motivo": {"type": "string"}}, "required": ["motivo"], "additionalProperties": False}},
     {"name": "enviar_video", "description": "Envia um dos vídeos da clínica ao lead (uma vez por conversa cada). Quando o lead pede resultados/casos/antes e depois, o vídeo vem ANTES da foto: resultado_alopecia_androgenetica, depois resultado_androgenetica_masculina, depois caso_bruna_1_primeira_consulta + caso_bruna_2_resultado; transplante → resultado_transplante_capilar. Um por pedido; mais só se ele pedir.",
@@ -278,7 +279,9 @@ def _executar(nome: str, e: dict, ctx: Contexto) -> Any:
                 raise ValueError("CPF deve ter 11 dígitos; peça ao lead para conferir")
             p = ctx.ts.buscar_paciente(cpf=cpf)
             if not p:
-                return {"encontrado": False, "aviso": "nenhum paciente com este CPF; confira os dígitos com o lead e, se estiverem certos, faça o pré-cadastro e chame criar_paciente"}
+                ctx.conversa["cpf_sem_cadastro"] = True   # 04/12/2026: quem disse que é paciente e não tem cadastro não vai para a recepção
+                ctx.atualizar({"cpf_sem_cadastro": True})
+                return {"encontrado": False, "aviso": "nenhum paciente com este CPF; confira os dígitos com o lead e, se estiverem certos, ele NÃO é paciente da clínica: não encaminhe à recepção, siga com o agendamento (pré-cadastro e criar_paciente)"}
         elif nome_c:
             p = ctx.ts.buscar_paciente(celular=ctx.telefone, nome=nome_c)
             if not p:
@@ -468,6 +471,16 @@ def _executar(nome: str, e: dict, ctx: Contexto) -> Any:
         return {"ok": True}
 
     if nome == "encaminhar_recepcao":
+        if e["motivo"] == "paciente_em_tratamento" and not ctx.conversa.get("id_paciente_tisaude"):
+            # 04/12/2026 (clínica): a Celeste confirma no TI Saúde se a pessoa é mesmo paciente antes de passar para a recepção
+            if ctx.conversa.get("cpf_sem_cadastro"):
+                raise ValueError("o CPF informado não tem cadastro na clínica: o lead não é paciente. Não encaminhe; diga com naturalidade que não "
+                                 "localizou o cadastro e que você mesma cuida do agendamento da consulta, e siga para a agenda (pré-cadastro)")
+            if not e.get("cpf_pedido_e_nao_informado"):
+                raise ValueError("cadastro ainda não confirmado: a palavra do lead não basta. Peça o CPF em um balão ('Me passa o seu CPF, por favor, "
+                                 "para eu localizar o seu cadastro aqui?') e chame buscar_paciente. Encontrou → avise que a recepção cuida e encaminhe. "
+                                 "Não encontrou → não é paciente: siga com o agendamento")
+            e = {**e, "resumo": "ATENÇÃO: cadastro NÃO confirmado no TI Saúde (lead não informou o CPF). " + e["resumo"]}
         ctx.avisar_recepcao(e["motivo"], e["resumo"])
         ctx.atualizar({"status": "Encaminhado à recepção", "motivo_encaminhamento": e["motivo"], "aberta": False})
         ctx.encerrar = True
