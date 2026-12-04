@@ -544,6 +544,7 @@ mktzap:
   video: "mktzap"                       # 03/12/2026: "mktzap" = vídeo de verdade pelo MarketZap (media.type video, liberado pelo suporte e testado) | "link" = texto com o link do vídeo | "meta" = vídeo direto pela Meta (sem permissão no número oficial)
   templates: {}                         # nome do template na Meta atual → nome no número oficial, quando forem diferentes
   limite_texto: 3900                    # 03/12/2026: o suporte subiu o limite do send-message-waent de 255 para 4000 (testado: 4000 passa, 4096 dá 422); acima disso, mensagens seguidas
+  somente_numeros: ["5511999405671"]    # 04/12/2026 (clínica): enquanto o MarketZap está em TESTE, a Celeste só atende ESTES números no número oficial (com ou sem template). Os demais, mesmo os de numeros_teste, ficam com a equipe. Lista vazia = sem essa trava
   procurar_atendimento_minutos: 30      # janela da busca do atendimento pelo telefone (updatedFrom), quando não há contact_id
 
 disparos:

@@ -301,6 +301,8 @@ def gw(monkeypatch):
     monkeypatch.setattr(g, "_agendar_debounce", lambda cid, tipo: agendados.append(cid))
     g.db.store["config"] = {"atendimento": {"numeros_teste": []}}
     g.agendados = agendados
+    from celeste.comum import config
+    monkeypatch.setitem(config.parametros()["mktzap"], "somente_numeros", ["5511999990000"])   # o número dos testes é o do "teste do MarketZap"
     return g
 
 
@@ -355,6 +357,27 @@ def test_gateway_numero_de_teste_escrevendo_do_nada_abre_conversa_de_teste_no_of
     assert len(gw.db.store["conversas"]) == 1
 
 
+def test_gateway_no_oficial_so_atende_os_numeros_do_teste_do_mktzap(gw):
+    """04/12/2026: número de teste da equipe (em numeros_teste) que não está em mktzap.somente_numeros fica com a equipe,
+    escrevendo do nada ou com conversa da Celeste aberta."""
+    gw.db.store["config"] = {"atendimento": {"numeros_teste": ["5511999990000", "5511977776666"]}}
+    gw._processar(_ev(NUM_OFICIAL, de="5511977776666"))                        # do nada: não abre conversa
+    assert not gw.db.store.get("conversas") and gw.agendados == []
+    gw.db.store["conversas"] = {"c9": {"contato": "5511977776666", "aberta": True, "canal": "mktzap", "frente": "leads_perdidos", "teste": True}}
+    gw._processar(_ev(NUM_OFICIAL, de="5511977776666", wamid="wamid.9"))       # com conversa aberta: também não
+    assert gw.agendados == [] and "conversas/c9/mensagens" not in gw.db.store
+
+
+def test_orquestrador_nao_fala_nem_move_atendimento_fora_do_teste_do_mktzap(orq, monkeypatch):
+    from celeste.comum import config
+    monkeypatch.setitem(config.parametros()["mktzap"], "somente_numeros", ["5511999990000"])
+    canal = MagicMock(); canal.nome = "mktzap"
+    ref = MagicMock()
+    r = orq._bloqueio_mktzap(ref, {"id": "c9", "contato": "5511977776666", "teste": True}, canal)
+    assert r and "fora do teste" in r["ignorado"]
+    canal.confirmar_atendimento.assert_not_called(); canal.trazer_para_celeste.assert_not_called()
+
+
 def test_gateway_numero_de_teste_ja_passado_para_a_equipe_continua_com_as_pessoas(gw):
     agora = datetime.now(timezone.utc)
     gw.db.store["config"] = {"atendimento": {"numeros_teste": ["5511999990000"]}}
@@ -371,6 +394,8 @@ def orq(monkeypatch):
     monkeypatch.setattr(fs, "Client", lambda **k: MagicMock())
     from celeste.orquestrador import app as o
     monkeypatch.setattr(o, "db", MagicMock())
+    from celeste.comum import config
+    monkeypatch.setitem(config.parametros()["mktzap"], "somente_numeros", [])   # sem a trava do teste, salvo no teste que a exercita
     return o
 
 

@@ -188,6 +188,10 @@ def _conversa_mktzap(telefone: str, nome: str | None = None):
     lead: no MarketZap a Celeste só atende quem ela mesma abordou por template (decisão de 25/11/2026). Exceção (03/12/2026):
     número de TESTE que escreve "do nada" ganha uma conversa nova de teste, como no número atual."""
     numeros = telefones.variantes(telefone)
+    # 04/12/2026: enquanto o MarketZap está em teste, a Celeste só atende no número oficial os números de mktzap.somente_numeros
+    so = {str(x) for x in (config.parametros().get("mktzap", {}).get("somente_numeros") or [])}
+    if so and not any(n in so for n in numeros):
+        return None   # fora do teste: o atendimento é da equipe, no MarketZap
     achada = _aberta_do_canal(numeros, telefone, "mktzap")
     if achada is not None:
         return achada
@@ -197,6 +201,8 @@ def _conversa_mktzap(telefone: str, nome: str | None = None):
     if recente is None:
         cfg = db.collection("config").document("atendimento").get().to_dict() or {}
         testes = {str(x) for x in (cfg.get("numeros_teste") or [])}
+        if so:
+            testes &= so   # 04/12/2026: número de teste da equipe que não está na lista do MarketZap não ganha conversa
         base = next((n for n in numeros if n in testes), None)
         if base is None:
             return None   # não é conversa da Celeste nem número de teste: o MarketZap cuida
