@@ -428,6 +428,8 @@ def test_rodada_no_numero_oficial_template_contexto_ao_vivo_e_trava(monkeypatch)
     c1 = db.store["conversas"][l1["conversa_id"]]
     assert continuadas == [l1["conversa_id"]] and cz.trazidos == [1] and c1["assumida_da_recepcao"] is True and l1["status_ia"] == "Em conversa"
     assert not any(t[0] == "5511999990001" for t in cz.templates_enviados)
+    hoje = db.store["disparos_diarios"][datetime.now(SP).strftime("%Y-%m-%d")]
+    assert "assumidos_pelo_contexto" in hoje and "enviados" in hoje                         # o assumido também conta no limite do dia
     # final 2 (conversa ao vivo): intocado, fica para a próxima passada; final 3 (paciente): não abordado; final 4: fora do teste
     assert db.store["leads"]["5511999990002"]["passo"] == 0 and "triagem" not in db.store["leads"]["5511999990002"]
     assert db.store["leads"]["5511999990003"]["passo"] == 0 and db.store["leads"]["5511999990003"]["triagem"]["motivo"] == "ja_paciente"

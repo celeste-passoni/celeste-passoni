@@ -444,7 +444,9 @@ def _rodar_travado(db, d: dict, resumo: dict, agora: datetime, dry_run: bool, li
                     db.collection("leads").document(doc.id).set({"ultimo_erro_envio": f"passagem: {str(e)[:260]}", "ultimo_erro_em": agora}, merge=True)
                     continue
                 resumo["assumidos_pelo_contexto"] = resumo.get("assumidos_pelo_contexto", 0) + 1
-                resumo["enviados"] += 1   # conta na cota da rodada, como um template
+                resumo["enviados"] += 1   # conta na cota da rodada e no limite do dia, como um template
+                db.collection("disparos_diarios").document(datetime.now(FUSO).strftime("%Y-%m-%d")).set(
+                    {"enviados": firestore.Increment(1), "assumidos_pelo_contexto": firestore.Increment(1)}, merge=True)
                 time.sleep(random.uniform(*intervalo))
                 continue
         extras = _extras_template(dec.template, tarde, lead)
