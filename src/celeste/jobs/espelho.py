@@ -100,6 +100,11 @@ def rodar(tabelas: list[str] | None = None) -> dict:
     except Exception as e:   # noqa: BLE001
         log.exception("funil por template: %s", e)
         resumo["funil_templates_erro"] = str(e)[:300]
+    try:   # 04/12/2026: de quem é cada lead perdido (Celeste × atendente), pela regra de 24h e pelo final do celular
+        resumo.update(publicar_segmentacao_perdidos(bq))
+    except Exception as e:   # noqa: BLE001
+        log.exception("segmentação dos leads perdidos: %s", e)
+        resumo["leads_perdidos_segmentacao_erro"] = str(e)[:300]
     log.info("espelho BigQuery: %s", resumo)
     return resumo
 
@@ -131,3 +136,16 @@ def publicar_funil_templates(db, bq) -> dict:
     # 05/11/2026 (clínica): o Power BI precisa de TABELA (a view não entra); cópia física recriada a cada rodada
     bq.query(f"CREATE OR REPLACE TABLE `{base}.funil_templates` AS SELECT * FROM `{base}.vw_funil_templates`").result()
     return {"templates_de_para": len(de_para), "numeros_teste": len(numeros), "vw_funil_templates": "ok", "funil_templates": "ok"}
+
+
+def publicar_segmentacao_perdidos(bq) -> dict:
+    """04/12/2026 (decisão da clínica): lead perdido = 24 h corridas sem agendar; celular de final 0 a 3 é da Celeste (0 e 1 às
+    11h, 2 e 3 às 20h) e de final 4 a 9 é da atendente de resgate. Recria a view `vw_leads_perdidos_segmentacao` a partir de
+    sql/vw_leads_perdidos_segmentacao.sql e grava a tabela `leads_perdidos_segmentacao` (cópia física, para o Power BI).
+    Só lê a gold.leads; não altera nada da clínica."""
+    from pathlib import Path
+    base = f"{config.PROJETO_GCP}.{DATASET}"
+    sql = (Path(__file__).parent / "sql" / "vw_leads_perdidos_segmentacao.sql").read_text(encoding="utf-8")
+    bq.query("CREATE OR REPLACE VIEW `" + base + ".vw_leads_perdidos_segmentacao` AS" + chr(10) + sql).result()
+    bq.query(f"CREATE OR REPLACE TABLE `{base}.leads_perdidos_segmentacao` AS SELECT * FROM `{base}.vw_leads_perdidos_segmentacao`").result()
+    return {"vw_leads_perdidos_segmentacao": "ok", "leads_perdidos_segmentacao": "ok"}

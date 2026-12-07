@@ -326,6 +326,32 @@ def test_publicar_funil_templates_grava_de_para_testes_e_view():
     assert "automacoes.leads_disponibilizados_diario" in bq.queries[0] and "CELESTE MARIA" in bq.queries[0]
 
 
+def test_publicar_segmentacao_perdidos_cria_view_e_tabela_com_a_regra_de_24h():
+    """04/12/2026 (clínica): lead perdido = 24 h corridas; finais 0 e 1 Celeste às 11h, 2 e 3 Celeste às 20h, 4 a 9 atendente."""
+    from celeste.jobs import espelho
+
+    class Job:
+        def result(self): return self
+
+    class BQ:
+        def __init__(self): self.queries = []
+        def query(self, sql): self.queries.append(sql); return Job()
+
+    bq = BQ()
+    r = espelho.publicar_segmentacao_perdidos(bq)
+    assert r == {"vw_leads_perdidos_segmentacao": "ok", "leads_perdidos_segmentacao": "ok"}
+    view, tabela = bq.queries
+    assert view.startswith("CREATE OR REPLACE VIEW `") and ".vw_leads_perdidos_segmentacao` AS" in view
+    assert tabela.startswith("CREATE OR REPLACE TABLE `") and ".leads_perdidos_segmentacao` AS SELECT * FROM `" in tabela
+    assert "INTERVAL 24 HOUR" in view and "dentro_2_dias_uteis" in view   # regra nova no filtro; a antiga só para comparar
+    for final, hora in ((0, 11), (1, 11), (2, 20), (3, 20)):
+        assert f"STRUCT({final}, 'Celeste', {hora}," in view or f"STRUCT({final} AS final_celular, 'Celeste' AS responsavel, {hora} AS hora_envio," in view
+    assert "COALESCE(r.responsavel, 'Atendente')" in view
+    assert "numeros_teste" in view and "opt_out" in view and "'Não quer'" in view
+    # só leitura da base da clínica: nada de escrita na gold
+    assert "gold.leads`" in view and not any(p in view.upper() for p in ("UPDATE ", "DELETE ", "INSERT ", "MERGE "))
+
+
 def test_espelho_limpa_nome_de_coluna_com_ponto():
     """05/11/2026: 'por_template.T4' (disparos_diarios) derrubava a carga do espelho no BigQuery."""
     from celeste.jobs import espelho
