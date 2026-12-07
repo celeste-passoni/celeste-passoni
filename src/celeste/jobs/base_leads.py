@@ -91,6 +91,38 @@ LEFT JOIN cpfs c ON c.contato = b.contato
 """
 
 
+def sql_base_segmentacao(p: dict) -> str:
+    """07/12/2026 (decisão da clínica): a base da Celeste passa a ser a segmentação dos Leads Perdidos de 24 h corridas
+    (view `ia_atendimento.vw_leads_perdidos_segmentacao`, lida na hora), só os leads dela (celular de final 0 a 3).
+    Traz também o atendimento do lead no MarketZap (id e protocolo), que a passagem recepção → Celeste usa."""
+    tabela = p["fonte"].get("tabela_segmentacao", "vertical-theory-489419-a7.ia_atendimento.vw_leads_perdidos_segmentacao")
+    return f"""
+SELECT
+  CURRENT_DATE() AS data_execucao,
+  'Perdidos 24h' AS frente,
+  CAST(criado_em AS DATETIME) AS data,
+  nome,
+  contato,
+  primeira_origem AS info_extra,
+  status_sistemaweb AS status,
+  atualizado_sistemaweb AS data_atualizacao,
+  IF(tem_cpf, '1', NULL) AS cpf,
+  lead_id AS mktzap_history_id,
+  protocolo AS mktzap_protocolo
+FROM `{tabela}`
+WHERE responsavel = 'Celeste'
+"""
+
+
+def no_escopo(celular: str | None, p: dict) -> bool:
+    """O celular é da Celeste? `leads_perdidos.escopo_finais` (ex.: [0, 1, 2, 3]); vazio ou ausente = todos."""
+    finais = p.get("escopo_finais")
+    if not finais:
+        return True
+    d = re.sub(r"\D", "", celular or "")
+    return bool(d) and int(d[-1]) in {int(x) for x in finais}
+
+
 def sql_excluidos_pela_clinica(p: dict) -> str:
     """28/10/2026 (decisão da clínica): quem as atendentes marcaram como 'Não quer' no sistemaweb fica fora da Celeste.
     A frente 'Perdidos IA' do funil só exclui o opt-out da própria Celeste; o filtro é aplicado aqui, pelo celular."""
@@ -114,9 +146,10 @@ def carregar(dry_run: bool = False) -> dict:
     #     na tabela (query do funil ainda sem a frente), NÃO mexe na base e avisa.
     na_janela: dict[str, dict] = {}
     invalidos = 0
-    linhas = list(bq.query(sql_base_funil(p)).result())
+    origem = p["fonte"].get("origem", "funil")   # 07/12/2026: "segmentacao" = Leads Perdidos de 24 h, finais da Celeste
+    linhas = list(bq.query(sql_base_segmentacao(p) if origem == "segmentacao" else sql_base_funil(p)).result())
     if not linhas:
-        resumo = {"erro": "frente 'Perdidos IA' sem linhas em resgate_leads_diario; base mantida", "dry_run": dry_run}
+        resumo = {"erro": f"base de origem '{origem}' sem linhas; base mantida", "dry_run": dry_run}
         log.error("carga da base: %s", resumo)
         return resumo
     for r in linhas:
@@ -125,14 +158,15 @@ def carregar(dry_run: bool = False) -> dict:
             invalidos += 1
             continue
         na_janela[cel] = dict(r)
-    log.info("carga da base: frente 'Perdidos IA' da execução %s, %d linhas", linhas[0]["data_execucao"], len(linhas))
+    log.info("carga da base (%s): execução %s, %d linhas", origem, linhas[0]["data_execucao"], len(linhas))
     # (B) quem já está na esteira continua válido se ainda passa nos filtros sem a janela
     em_esteira = {cid for cid, d in existentes.items() if int(d.get("passo") or 0) > 0 and d.get("elegivel")}
     ainda_validos: dict[str, dict] = {}
     if em_esteira:
         for r in bq.query(sql_base(p, com_janela=False)).result():
             cel = normalizar_celular(r["contato"])
-            if cel in em_esteira and cel not in na_janela:
+            # 07/12/2026: quem está na esteira mas é de final 4 a 9 passou a ser das atendentes: sai da base da Celeste
+            if cel in em_esteira and cel not in na_janela and (origem != "segmentacao" or no_escopo(cel, p)):
                 ainda_validos[cel] = dict(r)
 
     # (C) 'Não quer' da clínica sai da base, mesmo quem já está na esteira
@@ -152,6 +186,9 @@ def carregar(dry_run: bool = False) -> dict:
             "status_clinica_em": r["data_atualizacao"], "elegivel": True, "atualizado_em": agora,
             "na_janela": cel in na_janela,
         }
+        for campo in ("mktzap_history_id", "mktzap_protocolo"):   # só a base da segmentação traz o atendimento do MarketZap
+            if r.get(campo) is not None:
+                dados[campo] = r[campo]
         if cel not in existentes:
             dados.update({"status_ia": "Não contatado", "passo": 0, "ciclo": 0, "templates_enviados": [],
                           "proximo_contato_em": None, "opt_out": False, "conversa_id": None,
@@ -175,6 +212,8 @@ def carregar(dry_run: bool = False) -> dict:
             saida = {"elegivel": False, "saiu_da_base_em": agora}
             if cid in nao_quer:
                 saida["motivo_saida"] = "Não quer (status da clínica)"
+            elif origem == "segmentacao" and not no_escopo(cid, p):
+                saida["motivo_saida"] = "Fora do escopo da Celeste (final do celular é das atendentes)"
             lote.set(db.collection("leads").document(cid), saida, merge=True)
             n += 1
             if n >= 400:
@@ -183,7 +222,9 @@ def carregar(dry_run: bool = False) -> dict:
             lote.commit()
     resumo = {"na_janela": len(na_janela), "mantidos_em_esteira": len(ainda_validos), "elegiveis": len(validos),
               "novos": novos, "atualizados": atualizados, "invalidos_ou_duplicados": invalidos,
-              "sairam_da_base": len(sairam), "excluidos_nao_quer_clinica": len(excluidos_clinica), "dry_run": dry_run}
+              "sairam_da_base": len(sairam), "excluidos_nao_quer_clinica": len(excluidos_clinica), "origem": origem, "dry_run": dry_run}
+    if not dry_run:   # 07/12/2026: a rodada de disparos só envia com uma carga recente DESTA origem (base_em_dia)
+        db.collection("config").document("base_carga").set({"em": agora, "origem": origem, "resumo": {k: v for k, v in resumo.items() if isinstance(v, (int, str, bool))}})
     log.info("carga da base: %s", resumo)
     return resumo
 
@@ -191,3 +232,25 @@ def carregar(dry_run: bool = False) -> dict:
 def _primeiro_nome(nome: str) -> str:
     """Primeiro nome para as mensagens: só se for nome de pessoa (13/11/2026: "Deus É Fiel" virou "Oi, Deus!"); senão vazio."""
     return nomes.primeiro_nome_real(nome)
+
+
+def carregar_se_velha(minutos: int = 90, dry_run: bool = False) -> dict | None:
+    """Recarrega a base se a última carga tem mais de `minutos` (07/12/2026): as rodadas das 11h e das 20h precisam da base
+    do momento, porque o lead entra na primeira rodada depois de completar 24 h. Devolve o resumo da carga, ou None se não rodou."""
+    db = firestore.Client(project=config.PROJETO_GCP)
+    ref = db.collection("config").document("base_carga")
+    ultima = (ref.get().to_dict() or {}).get("em")
+    agora = datetime.now(timezone.utc)
+    if ultima is not None and (agora - ultima).total_seconds() < minutos * 60:
+        return None
+    return carregar(dry_run=dry_run)   # a própria carga grava config/base_carga quando termina bem
+
+
+def base_em_dia(horas: float = 26, db=None, agora: datetime | None = None) -> bool:
+    """A última carga que terminou bem é da origem configurada e tem menos de `horas`? Se não, a rodada de disparos não envia nada:
+    seguir com a base antiga mandaria template para quem já saiu dela (ou para a base de outra regra)."""
+    db = db or firestore.Client(project=config.PROJETO_GCP)
+    doc = db.collection("config").document("base_carga").get().to_dict() or {}
+    agora = agora or datetime.now(timezone.utc)
+    origem = config.parametros()["leads_perdidos"]["fonte"].get("origem", "funil")
+    return bool(doc.get("em")) and doc.get("origem") == origem and (agora - doc["em"]).total_seconds() < horas * 3600

@@ -45,6 +45,7 @@ def credenciais(monkeypatch):
     from celeste.ferramentas import mktzap
     monkeypatch.setenv("MKTZAP_COMPANY_ID", "1")
     monkeypatch.setenv("MKTZAP_CLIENT_KEY", "chave-teste")
+    monkeypatch.setitem(config.parametros()["mktzap"], "somente_numeros", [])   # sem a trava do teste, salvo nos testes que a exercitam
     config.segredo.cache_clear()
     mktzap._cache_token.update(valor=None, ate=0.0)
     yield
@@ -347,6 +348,29 @@ def test_gateway_nao_reabre_conversa_ja_passada_para_a_equipe(gw):
     assert gw.agendados == [] and gw.db.store["conversas"]["c1"]["aberta"] is False
 
 
+def test_gateway_reabre_a_conversa_do_lead_que_continua_na_base_da_celeste(gw):
+    """07/12/2026 (clínica): lead da Celeste fica com a Celeste. Conversa dela fechada há dias + lead ainda na base = reabre a mesma."""
+    from datetime import timedelta
+    velha = datetime.now(timezone.utc) - timedelta(days=9)
+    gw.db.store["conversas"] = {"c1": {"contato": "5511999990000", "aberta": False, "canal": "mktzap", "status": "Sem resposta (conversa)",
+                                       "ultima_msg_celeste_em": velha}}
+    gw._processar(_ev(NUM_OFICIAL))
+    assert gw.agendados == []                                             # sem lead na base da Celeste: o MarketZap cuida
+    gw.db.store["leads"] = {"5511999990000": {"elegivel": True, "opt_out": False, "passo": 2, "canal_esteira": "mktzap"}}
+    gw._processar(_ev(NUM_OFICIAL))
+    assert gw.agendados == ["c1"] and gw.db.store["conversas"]["c1"]["aberta"] is True
+    # saiu da base (agendou, opt-out) ou foi passado à equipe: não reabre
+    for lead, status in (({"elegivel": False, "passo": 2, "canal_esteira": "mktzap"}, "Sem resposta (conversa)"),
+                         ({"elegivel": True, "opt_out": True, "passo": 2, "canal_esteira": "mktzap"}, "Sem resposta (conversa)"),
+                         ({"elegivel": True, "passo": 2, "canal_esteira": "meta"}, "Sem resposta (conversa)"),
+                         ({"elegivel": True, "passo": 2, "canal_esteira": "mktzap"}, "Encaminhado à recepção")):
+        gw.agendados.clear()
+        gw.db.store["leads"] = {"5511999990000": lead}
+        gw.db.store["conversas"] = {"c1": {"contato": "5511999990000", "aberta": False, "canal": "mktzap", "status": status, "ultima_msg_celeste_em": velha}}
+        gw._processar(_ev(NUM_OFICIAL, wamid=f"wamid.{status}.{len(lead)}.{lead.get('canal_esteira')}"))
+        assert gw.agendados == [] and gw.db.store["conversas"]["c1"]["aberta"] is False
+
+
 def test_gateway_numero_de_teste_escrevendo_do_nada_abre_conversa_de_teste_no_oficial(gw):
     """03/12/2026: número de teste não precisa de template para a Celeste responder no número oficial."""
     gw.db.store["config"] = {"atendimento": {"numeros_teste": ["5511999990000"]}}
@@ -426,16 +450,20 @@ def test_orquestrador_responde_no_setor_e_grava_o_atendimento(orq):
     assert orq._bloqueio_mktzap(ref, {"contato": "x"}, orq.meta.Meta.__new__(orq.meta.Meta)) is None   # número atual: sem checagem
 
 
-def test_orquestrador_traz_atendimento_de_teste_para_o_setor_da_celeste(orq):
-    """03/12/2026: conversa de TESTE fora do setor é movida; lead real fora do setor continua sem resposta."""
+def test_orquestrador_traz_atendimento_de_teste_para_o_setor_da_celeste(orq, monkeypatch):
+    """03/12/2026: conversa de TESTE fora do setor é movida. 07/12/2026 (clínica): lead da Celeste fica com a Celeste, então a
+    conversa de lead real também é trazida de volta (mktzap.trazer_de_volta); com a chave desligada, fica sem resposta."""
     class CanalQueMove(CanalFalso):
         def __init__(self): super().__init__(False, "atendimento no setor 38306, fora do setor da Celeste"); self.moveu = 0
         def trazer_para_celeste(self): self.moveu += 1; return True
     ref, mt = MagicMock(), CanalQueMove()
     assert orq._bloqueio_mktzap(ref, {"contato": "5511999990000", "canal": "mktzap", "id": "c1", "teste": True}, mt) is None and mt.moveu == 1
     mt2 = CanalQueMove()
-    r = orq._bloqueio_mktzap(MagicMock(), {"contato": "5511999990000", "canal": "mktzap", "id": "c2"}, mt2)
-    assert "fora do setor" in r["ignorado"] and mt2.moveu == 0
+    assert orq._bloqueio_mktzap(MagicMock(), {"contato": "5511999990000", "canal": "mktzap", "id": "c2"}, mt2) is None and mt2.moveu == 1
+    monkeypatch.setitem(config.parametros()["mktzap"], "trazer_de_volta", False)
+    mt3 = CanalQueMove()
+    r = orq._bloqueio_mktzap(MagicMock(), {"contato": "5511999990000", "canal": "mktzap", "id": "c3"}, mt3)
+    assert "fora do setor" in r["ignorado"] and mt3.moveu == 0
 
 
 def test_trazer_para_celeste_move_o_setor_e_tira_a_atendente():

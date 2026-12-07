@@ -808,7 +808,8 @@ def test_botoes_resposta_payload():
 
 def test_t1_tem_botoes_e_textos_do_fluxo():
     from celeste.jobs import templates_texto as tt
-    assert tt.TEMPLATES["T1"]["botoes"] == ["Quero agendar uma consulta", "Não tenho interesse"]
+    assert tt.TEMPLATES["T1"]["botoes"] == ["Sim, pode continuar", "Não tenho interesse"]   # 07/12/2026: T1 do número oficial
+    assert "Não tenho interesse" in config.parametros()["t1_botoes"]["sair_outros_rotulos"]
     b = config.parametros()["t1_botoes"]
     assert len(b["sair_rotulo"]) <= 20 and "{nome}" in b["agora_nao_texto"] and "{nome}" in b["sair_texto"]
 

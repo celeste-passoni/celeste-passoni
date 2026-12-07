@@ -53,6 +53,15 @@ def _svc():
 class Pedido(BaseModel):
     conversa_id: str
     versao: str
+    continuar: bool = False   # 07/12/2026: conversa assumida da recepção (jobs/passagem.py): a Celeste fala sem mensagem nova do lead
+
+
+# Turno interno quando a Celeste assume uma conversa em que a ÚLTIMA mensagem foi da equipe (não há mensagem nova do lead)
+CONTINUAR_INSTRUCAO = (
+    "[instrução interna do sistema, NÃO é mensagem do lead] Você acabou de assumir este atendimento, que estava com a recepção. "
+    "A última mensagem da conversa foi da equipe e o lead ainda não respondeu. Escreva agora a próxima mensagem, retomando do ponto "
+    "em que a conversa parou (veja o resumo e a pendência no contexto), no mesmo assunto, sem se apresentar, sem cumprimentar de novo "
+    "e sem repetir o que a equipe já informou. Uma mensagem curta, natural, que ajude o lead a dar o próximo passo.")
 
 
 @app.get("/status")  # /healthz é interceptado pelo front-end do Google no Cloud Run
@@ -66,6 +75,11 @@ def responder(p: Pedido):
     conv = ref.get().to_dict()
     if not conv:
         raise HTTPException(404, "conversa não existe")
+    if p.continuar and conv.get("assumida_da_recepcao") and not conv.get("debounce_versao"):
+        # conversa recém-assumida: ainda não passou pelo gateway, então não tem versão. Se o lead escrever antes desta resposta
+        # sair, o gateway troca a versão e esta tarefa fica obsoleta (a mensagem dele dispara a resposta normal)
+        ref.set({"debounce_versao": p.versao}, merge=True)
+        conv["debounce_versao"] = p.versao
     if conv.get("debounce_versao") != p.versao:
         return {"ok": True, "ignorado": "tarefa obsoleta"}
     if not conv.get("aberta", True) or conv.get("modo", "ia") != "ia":
@@ -95,6 +109,10 @@ def responder(p: Pedido):
     if historico and historico[-1]["role"] != "user" and _reposicionar_nao_lidas(ref):
         # 13/11/2026 (caso Mí): a mensagem chegou enquanto a resposta anterior era enviada e ficou ANTES dela na ordem
         historico, ultimo_wamid = _historico(ref, mt)
+    # 07/12/2026: a Celeste assumiu a conversa da recepção (janela de 24 h aberta) e ainda não falou nela: continua de onde parou
+    continuar = bool(p.continuar and conv.get("assumida_da_recepcao") and not conv.get("ultima_msg_celeste_em"))
+    if continuar and historico and historico[-1]["role"] != "user":
+        historico.append({"role": "user", "content": CONTINUAR_INSTRUCAO})
     if not historico or historico[-1]["role"] != "user":
         ref.set({"pendente_resposta": False}, merge=True)   # 13/11/2026: inclui a reação removida, que não entra no histórico
         return {"ok": True, "ignorado": "nada novo do lead"}
@@ -113,7 +131,7 @@ def responder(p: Pedido):
         except Exception:
             pass
     conv["id"] = p.conversa_id
-    acao = _acao_botao_t1(ref, ultimo_wamid)
+    acao = None if continuar else _acao_botao_t1(ref, ultimo_wamid)   # conversa assumida: os atalhos sem modelo não valem para as mensagens da recepção
     if acao == "agora_nao":
         return _responder_agora_nao(ref, conv, mt)
     if acao in ("sair", "encerrar"):
@@ -121,18 +139,19 @@ def responder(p: Pedido):
     if acao == "quero_video":
         return _responder_quero_video(ref, conv, mt)
 
-    if _acao_botao_consulta(ref, ultimo_wamid) == "confirmar_presenca":   # 26/10/2026: botão do lembrete da consulta, sem modelo
+    if not continuar and _acao_botao_consulta(ref, ultimo_wamid) == "confirmar_presenca":   # 26/10/2026: botão do lembrete da consulta, sem modelo
         return _responder_confirmar_presenca(ref, conv, mt)
 
     # 13/11/2026 (caso Andrea): despedida depois da despedida e reação a mensagem que não era pergunta ficam sem resposta, sem modelo
-    calar = silencio.motivo(_ultimas_mensagens(ref))
+    calar = None if continuar else silencio.motivo(_ultimas_mensagens(ref))
     if calar:
         ref.set({"pendente_resposta": False, "sem_resposta_em": datetime.now(timezone.utc), "sem_resposta_motivo": calar}, merge=True)
         log.info("sem resposta (conversa %s): %s | lead: %r", p.conversa_id, calar, texto_lead[:80])
         return {"ok": True, "enviado": 0, "sem_resposta": calar}
 
     # abertura sem modelo (15/10/2026): conversa nova, não vinda de template, cuja 1ª mensagem é só um cumprimento
-    if len(historico) == 1 and not conv.get("template_origem") and conv.get("origem") != "disparo" and abertura.e_saudacao_solta(texto_lead):
+    if (len(historico) == 1 and not conv.get("template_origem") and conv.get("origem") not in ("disparo", "passagem")
+            and abertura.e_saudacao_solta(texto_lead)):
         return _responder_abertura(ref, conv, mt, texto_lead)
     log.info("abertura fixa não aplicada: turnos=%d origem=%r template_origem=%r saudacao=%s texto=%r", len(historico), conv.get("origem"),
              conv.get("template_origem"), abertura.e_saudacao_solta(texto_lead), texto_lead[:60])
@@ -725,8 +744,11 @@ def _historico(ref, mt: meta.Meta) -> tuple[list[dict], str | None]:
     turnos: list[dict] = []
     ultimo_wamid = None
     textos: dict[str, str] = {}   # wamid → texto, para dizer ao modelo a qual mensagem o lead reagiu
+    primeira_importada = None     # 07/12/2026: conversa que começou na recepção (mensagens importadas do MarketZap)
     for doc in ref.collection("mensagens").order_by("recebido_em").stream():
         m = doc.to_dict()
+        if primeira_importada is None:
+            primeira_importada = bool(m.get("importada"))
         textos[doc.id] = m.get("texto") or ""
         if m.get("direcao") == "lead":
             if m.get("tipo") == "reaction":
@@ -745,7 +767,9 @@ def _historico(ref, mt: meta.Meta) -> tuple[list[dict], str | None]:
                 turnos.append({"role": "user", "content": blocos})
         elif m.get("direcao") in ("celeste", "template", "humano"):
             texto = m.get("texto") or f"[template {m.get('template')}]"
-            if m.get("direcao") == "humano":
+            if m.get("direcao") == "humano" and m.get("autor") == "automática":
+                texto = f"[mensagem automática do WhatsApp da clínica, não escrita por você]: {texto}"
+            elif m.get("direcao") == "humano":
                 texto = f"[mensagem enviada por uma pessoa da equipe, não por você]: {texto}"
             if turnos and turnos[-1]["role"] == "assistant":
                 turnos[-1]["content"] += "\n---\n" + texto
@@ -753,7 +777,8 @@ def _historico(ref, mt: meta.Meta) -> tuple[list[dict], str | None]:
                 turnos.append({"role": "assistant", "content": texto})
     # a API exige que o 1º turno seja user; se a conversa começou com template, o modelo vê como assistant → prefixamos
     if turnos and turnos[0]["role"] == "assistant":
-        turnos.insert(0, {"role": "user", "content": "[início da conversa — a Celeste enviou a primeira mensagem]"})
+        turnos.insert(0, {"role": "user", "content": "[início da conversa — a primeira mensagem foi da clínica, antes de você assumir o atendimento]"
+                          if primeira_importada else "[início da conversa — a Celeste enviou a primeira mensagem]"})
     # o motor injeta o contexto do lead no 1º turno se ele for string: compactamos blocos só-texto em string
     for t in turnos:
         if t["role"] == "user" and isinstance(t["content"], list) and all(b.get("type") == "text" for b in t["content"]):   # 27/10: o turno "[início…]" já é string
@@ -907,13 +932,17 @@ def _bloqueio_mktzap(ref, conv: dict, mt) -> dict | None:
         ok, motivo = mt.confirmar_atendimento(destino(conv))
     except Exception as e:   # noqa: BLE001  (MarketZap fora do ar: não responde agora; a mensagem fica pendente no histórico)
         ok, motivo = False, f"falha ao consultar o MarketZap: {str(e)[:160]}"
-    if not ok and conv.get("teste") and hasattr(mt, "trazer_para_celeste"):
+    if not ok and hasattr(mt, "trazer_para_celeste") and (conv.get("teste") or config.parametros().get("mktzap", {}).get("trazer_de_volta")):
         # 03/12/2026: número de teste que escreveu "do nada" ao número oficial cai no setor que o MarketZap escolher;
-        # o atendimento vem para o setor da Celeste (só conversa de teste; lead real fora do setor continua sem resposta)
+        # o atendimento vem para o setor da Celeste. 07/12/2026 (clínica): vale para todo lead da Celeste (lead dela fica com ela):
+        # se o MarketZap fechou o atendimento e o lead voltou a escrever, o novo nasce no setor da recepção e ela traz de volta.
+        # Conversa que a Celeste passou à equipe não chega aqui (fica fechada, em modo humano).
         try:
+            if getattr(mt, "atendimento", None) is None and hasattr(mt, "localizar_atendimento"):
+                mt.localizar_atendimento(destino(conv), tentativas=3)   # o atendimento novo pode levar alguns segundos para aparecer
             ok = bool(mt.trazer_para_celeste())
         except Exception as e:   # noqa: BLE001
-            motivo = f"{motivo}; falha ao mover o atendimento de teste: {str(e)[:120]}"
+            motivo = f"{motivo}; falha ao trazer o atendimento para o setor da Celeste: {str(e)[:120]}"
     if not ok:
         ref.set({"pendente_resposta": False, "mktzap_bloqueio": motivo, "mktzap_bloqueio_em": datetime.now(timezone.utc)}, merge=True)
         log.warning("conversa %s sem resposta: %s", conv.get("id"), motivo)

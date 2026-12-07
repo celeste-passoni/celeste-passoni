@@ -19,7 +19,7 @@ from google.cloud import firestore
 
 from celeste.comum import config, nomes
 from celeste.ferramentas import canal, meta, tisaude
-from celeste.jobs import templates_texto
+from celeste.jobs import passagem, templates_texto
 
 log = logging.getLogger(__name__)
 FUSO = ZoneInfo(config.FUSO)
@@ -33,18 +33,56 @@ class Decisao:
     novo_ciclo: int = 1      # nº do ciclo em que este envio acontece
 
 
-def dentro_do_horario(agora: Optional[datetime] = None) -> bool:
-    h = config.parametros()["disparos"]["horario"]
+def rodada_atual(agora: Optional[datetime] = None, d: Optional[dict] = None) -> Optional[int]:
+    """07/12/2026 (clínica): a esteira roda em RODADAS (`disparos.rodadas`, ex.: [11, 20]), cada uma com `rodada_duracao_horas`
+    para dar conta do volume e das novas tentativas de quem estava em conversa ao vivo. Devolve a hora da rodada em curso, ou None."""
+    d = d or config.parametros()["disparos"]
+    agora = agora or datetime.now(FUSO)
+    dur = max(1, int(d.get("rodada_duracao_horas") or 1))
+    return next((int(h) for h in (d.get("rodadas") or []) if int(h) <= agora.hour < int(h) + dur), None)
+
+
+def dentro_do_horario(agora: Optional[datetime] = None, d: Optional[dict] = None) -> bool:
+    d = d or config.parametros()["disparos"]
+    h = d["horario"]
     agora = agora or datetime.now(FUSO)
     if h.get("dias_uteis") and agora.weekday() >= 5:
         return False
+    if d.get("rodadas"):
+        return rodada_atual(agora, d) is not None
     return int(h["inicio"]) <= agora.hour < int(h["fim"])
 
 
-def decidir(lead: dict, agora: datetime, tarde_livre_hoje: Optional[bool] = None) -> Optional[Decisao]:
-    """Qual template este lead recebe agora? None = nada hoje."""
+def finais_da_rodada(agora: Optional[datetime] = None, d: Optional[dict] = None) -> Optional[set]:
+    """Divisão do ESTOQUE no primeiro dia (07/12/2026): `disparos.divisao_por_final` = {data: {hora da rodada: [finais]}}.
+    Nas datas listadas, cada rodada só envia para os celulares daqueles finais; nos outros dias devolve None (sem divisão)."""
+    d = d or config.parametros()["disparos"]
+    agora = agora or datetime.now(FUSO)
+    do_dia = (d.get("divisao_por_final") or {}).get(agora.strftime("%Y-%m-%d"))
+    rodada = rodada_atual(agora, d)
+    if not do_dia or rodada is None:
+        return None
+    finais = do_dia.get(rodada, do_dia.get(str(rodada)))
+    return {int(x) for x in finais} if finais is not None else None
+
+
+def no_estoque(lead: dict, agora: Optional[datetime] = None, d: Optional[dict] = None) -> bool:
+    """O lead já tinha completado 24 h quando a primeira rodada do dia começou? Só esses (o estoque) entram na divisão por final;
+    quem completa as 24 h ao longo do dia vai na rodada seguinte, qualquer que seja o final do celular."""
+    d = d or config.parametros()["disparos"]
+    agora = (agora or datetime.now(FUSO)).astimezone(FUSO)
+    rodadas = [int(h) for h in (d.get("rodadas") or [])]
+    criado = lead.get("lead_created_at")
+    if not rodadas or not criado:
+        return True
+    primeira = agora.replace(hour=min(rodadas), minute=0, second=0, microsecond=0)
+    return _dt(criado) + timedelta(hours=24) <= primeira
+
+
+def decidir(lead: dict, agora: datetime, tarde_livre_hoje: Optional[bool] = None, d: Optional[dict] = None) -> Optional[Decisao]:
+    """Qual template este lead recebe agora? None = nada hoje. `d` = `disparos` já com o que o painel sobrescreve."""
     p = config.parametros()
-    d = p["disparos"]
+    d = d or p["disparos"]
     if not lead.get("elegivel") or lead.get("opt_out"):
         return None
     status = lead.get("status_ia") or "Não contatado"
@@ -89,6 +127,13 @@ def decidir(lead: dict, agora: datetime, tarde_livre_hoje: Optional[bool] = None
         return None
     if lead.get("falha_entrega") in set(d.get("falhas_que_param_esteira") or []):
         return None
+    # 07/12/2026 (clínica): o número oficial (MarketZap) passou a ser o da Celeste. Quem estava no meio da esteira no número
+    # antigo e nunca respondeu recomeça pelo primeiro contato no canal novo, com um intervalo mínimo desde o último template.
+    canal_atual = d.get("canal") or "meta"
+    if passo > 0 and (lead.get("canal_esteira") or "meta") != canal_atual:
+        if ultimo_tpl and _dt(ultimo_tpl) + timedelta(days=int(d.get("pausa_troca_canal_dias", 1))) > agora:
+            return None
+        return Decisao(passos[0]["template"], f"passo 1 (ciclo {ciclo + 1}, primeiro contato no canal {canal_atual})", 1, ciclo + 1)
     if passo >= len(passos):
         # fim da esteira: pausa e recomeça. 24/11/2026 (decisão da clínica): quem não respondeu continua recebendo, ciclo após
         # ciclo; só o opt-out tira da esteira. `max_ciclos: 0` = sem limite (antes eram 2 ciclos e "Sem resposta (esteira encerrada)")
@@ -262,10 +307,25 @@ def rodar(dry_run: bool = False, forcar_horario: bool = False, limite: Optional[
     if not d.get("ativo") and not dry_run:
         resumo["ignorado"] = "disparos.ativo = false"
         return resumo
-    if not dentro_do_horario() and not forcar_horario:
+    if not dentro_do_horario(d=d) and not forcar_horario:
         resumo["ignorado"] = "fora do horário de disparo"
         return resumo
     agora = datetime.now(timezone.utc)
+    if d.get("recarregar_base_minutos") and not dry_run:
+        # a rodada precisa da base do momento: o lead entra na primeira rodada depois de completar 24 h (07/12/2026)
+        from celeste.jobs import base_leads
+        try:
+            carga = base_leads.carregar_se_velha(int(d["recarregar_base_minutos"]))
+            if carga is not None:
+                resumo["base_recarregada"] = {k: carga.get(k) for k in ("elegiveis", "novos", "sairam_da_base", "erro") if k in carga}
+        except Exception as e:   # noqa: BLE001
+            log.error("recarga da base antes da rodada falhou: %s", e)
+            resumo["base_recarregada"] = {"erro": str(e)[:200]}
+        if not base_leads.base_em_dia(float(d.get("base_validade_horas", 26)), db):
+            # sem uma carga recente da base certa, nada sai: a base antiga tem quem já agendou, saiu ou é de outra regra
+            resumo["ignorado"] = "base de leads desatualizada (a carga não terminou bem); nada enviado"
+            log.error("disparos: %s", resumo)
+            return resumo
     if not dry_run and not _travar(db, agora):
         resumo["ignorado"] = "outra rodada de disparos em andamento"
         return resumo
@@ -298,6 +358,21 @@ def _rodar_travado(db, d: dict, resumo: dict, agora: datetime, dry_run: bool, li
     ordem = firestore.Query.DESCENDING if d.get("priorizar", "mais_recentes") == "mais_recentes" else firestore.Query.ASCENDING
     consulta = db.collection("leads").where("elegivel", "==", True).where("opt_out", "==", False).order_by("lead_created_at", direction=ordem)
     teste = numeros_teste(db)
+    canal_nome = d.get("canal") or "meta"
+    e_mktzap = canal_nome == "mktzap"
+    finais = finais_da_rodada(d=d)
+    if finais is not None:
+        resumo["finais_da_rodada"] = sorted(finais)
+    pas = (d.get("passagem") or {}) if e_mktzap else {}
+    passagem_ativa = bool(pas.get("ativa")) and not dry_run
+    primeiro_template = d["passos"][0]["template"]
+    ap = _ApoioPassagem(pas) if passagem_ativa else None
+    intervalo = d.get("intervalo_entre_envios_segundos_mktzap") if e_mktzap else None
+    intervalo = intervalo or d["intervalo_entre_envios_segundos"]
+
+    def pulo(chave: str) -> None:
+        resumo["pulados"] += 1
+        resumo[chave] = resumo.get(chave, 0) + 1
 
     # 07/11/2026: materializa a consulta ANTES do laço. Com o stream aberto durante os envios (4-12 s cada), o gRPC do Firestore
     # estourava o prazo (~5 min, '504 Deadline Exceeded') e a rodada morria no 34º envio com HTTP 500.
@@ -310,13 +385,20 @@ def _rodar_travado(db, d: dict, resumo: dict, agora: datetime, dry_run: bool, li
             resumo["pulados"] += 1
             continue
         _completar_resposta_e_entrega(db, lead)
-        dec = decidir(lead, agora, tarde)
+        dec = decidir(lead, agora, tarde, d)
         if not dec:
             resumo["pulados"] += 1
             continue
         if apenas and dec.template not in apenas:
             resumo["pulados"] += 1
             continue
+        if e_mktzap and dec.template is not None:
+            if canal.fora_do_teste(lead.get("celular")):   # MarketZap em teste: só os números de mktzap.somente_numeros
+                pulo("fora_do_teste_mktzap")
+                continue
+            if finais is not None and int(str(lead.get("celular") or "0")[-1]) not in finais and no_estoque(lead, d=d):
+                pulo("fora_dos_finais_da_rodada")
+                continue
         resumo["candidatos"] += 1
         if dec.template is None:   # esteira encerrada para este lead: só muda o status, nada é enviado
             if not dry_run:
@@ -336,6 +418,35 @@ def _rodar_travado(db, d: dict, resumo: dict, agora: datetime, dry_run: bool, li
             resumo["pulados"] += 1   # 08/11/2026: a lista é um retrato do início da rodada; outra rodada/pessoa pode ter enviado nesse meio-tempo
             resumo["ja_recebido"] = resumo.get("ja_recebido", 0) + 1
             continue
+        av = None
+        if passagem_ativa and dec.template == primeiro_template and dec.motivo.startswith("passo 1 "):   # não vale para o recontato por status
+            # 07/12/2026: primeiro contato no número oficial = passagem recepção → Celeste (TI Saúde, conversa da recepção, triagem)
+            try:
+                av = passagem.avaliar(lead, datetime.now(timezone.utc), mz=mt.mz, ts=ap.ts(), agendados=ap.agendados(), cliente=ap.cliente())
+            except Exception as e:   # noqa: BLE001
+                resumo["erros"] += 1
+                log.warning("passagem: falha ao avaliar o lead: %s", e)
+                db.collection("leads").document(doc.id).set({"ultimo_erro_envio": f"passagem: {str(e)[:260]}", "ultimo_erro_em": agora}, merge=True)
+                continue
+            if av.campos_lead:
+                db.collection("leads").document(doc.id).set(av.campos_lead, merge=True)
+            resumo["custo_triagem_usd"] = round(resumo.get("custo_triagem_usd", 0.0) + float((av.campos_lead.get("triagem") or {}).get("custo_usd") or 0), 5)
+            if av.acao == "pular":
+                pulo(av.motivo)
+                continue
+            if av.acao == "contexto":
+                try:
+                    conv_id = passagem.assumir_por_contexto(db, mt, doc.id, lead, av, datetime.now(timezone.utc))
+                    ap.continuar(conv_id)
+                except Exception as e:   # noqa: BLE001
+                    resumo["erros"] += 1
+                    log.warning("passagem: falha ao assumir a conversa pelo contexto: %s", e)
+                    db.collection("leads").document(doc.id).set({"ultimo_erro_envio": f"passagem: {str(e)[:260]}", "ultimo_erro_em": agora}, merge=True)
+                    continue
+                resumo["assumidos_pelo_contexto"] = resumo.get("assumidos_pelo_contexto", 0) + 1
+                resumo["enviados"] += 1   # conta na cota da rodada, como um template
+                time.sleep(random.uniform(*intervalo))
+                continue
         extras = _extras_template(dec.template, tarde, lead)
         try:
             wamid = mt.enviar_template(lead["celular"], nome_tpl, templates_texto.parametros(dec.template, nomes.nome_para_chamar(lead), **extras),
@@ -345,12 +456,56 @@ def _rodar_travado(db, d: dict, resumo: dict, agora: datetime, dry_run: bool, li
             log.warning("falha ao enviar %s para lead: %s", dec.template, e)
             db.collection("leads").document(doc.id).set({"ultimo_erro_envio": str(e)[:300], "ultimo_erro_em": agora}, merge=True)
             continue
-        _registrar_envio(db, doc.id, lead, dec, nome_tpl, wamid, datetime.now(timezone.utc), extras,
-                         campos_canal(mt))   # 09/11/2026: hora real do envio, não a do início da rodada
+        conv_id = _registrar_envio(db, doc.id, lead, dec, nome_tpl, wamid, datetime.now(timezone.utc), extras,
+                                   campos_canal(mt))   # 09/11/2026: hora real do envio, não a do início da rodada
+        if av is not None:
+            try:
+                passagem.anexar_ao_template(db, conv_id, av)   # a conversa da recepção entra como histórico da Celeste
+            except Exception as e:   # noqa: BLE001  (o template já saiu; o histórico é só contexto)
+                log.warning("passagem: não anexou a conversa da recepção à conversa %s: %s", conv_id, e)
         resumo["enviados"] += 1
-        time.sleep(random.uniform(*d["intervalo_entre_envios_segundos"]))
+        time.sleep(random.uniform(*intervalo))
     log.info("disparos: %s", resumo)
     return resumo
+
+
+class _ApoioPassagem:
+    """O que a passagem precisa, criado só quando o primeiro lead da rodada pede (e uma vez por rodada)."""
+
+    def __init__(self, pas: dict):
+        self.pas = pas
+        self._ts = self._agendados = self._cliente = self._tok = None
+        self._tem_agendados = False
+
+    def ts(self):
+        self._ts = self._ts or tisaude.TiSaude()
+        return self._ts
+
+    def agendados(self) -> Optional[set]:
+        """Pacientes com horário marcado no TI Saúde (uma consulta à agenda por rodada). None = conferência desligada."""
+        if not self.pas.get("conferir_tisaude", True):
+            return None
+        if not self._tem_agendados:
+            self._agendados, self._tem_agendados = passagem.agendados_tisaude(self.ts()), True
+        return self._agendados
+
+    def cliente(self):
+        if self._cliente is None:
+            import anthropic
+            self._cliente = anthropic.Anthropic(api_key=config.segredo("ANTHROPIC_API_KEY"), max_retries=1, timeout=60.0)
+        return self._cliente
+
+    def continuar(self, conversa_id: str) -> None:
+        """Pede ao orquestrador a fala da Celeste na conversa que ela acabou de assumir."""
+        import os
+        url = os.environ.get("URL_ORQUESTRADOR", "")
+        if not url:
+            raise RuntimeError("URL_ORQUESTRADOR não definida: a conversa foi assumida, mas a Celeste não foi chamada")
+        if self._tok is None:
+            from google.auth.transport.requests import Request as GRequest
+            from google.oauth2 import id_token
+            self._tok = id_token.fetch_id_token(GRequest(), url)
+        passagem.pedir_continuacao(url, conversa_id, self._tok)
 
 
 def campos_canal(mt) -> dict:
@@ -360,7 +515,7 @@ def campos_canal(mt) -> dict:
 
 
 def _registrar_envio(db, lead_id: str, lead: dict, dec: Decisao, nome_tpl: str, wamid: str, agora: datetime, extras: dict,
-                     campos_conv: Optional[dict] = None) -> None:
+                     campos_conv: Optional[dict] = None) -> str:
     d = config.parametros()["disparos"]
     status = d["status_apos_template"][dec.template]
     campos_conv = campos_conv or {}
@@ -387,8 +542,10 @@ def _registrar_envio(db, lead_id: str, lead: dict, dec: Decisao, nome_tpl: str, 
                   "ultima": {"texto": f"[template {dec.template}] " + templates_texto.TEMPLATES[dec.template]["corpo"][:120], "direcao": "template", "tipo": "template", "em": agora}}, merge=True)
     db.collection("leads").document(lead_id).set({
         "status_ia": status, "passo": dec.novo_passo, "ciclos": dec.novo_ciclo, "ultimo_template_em": agora, "conversa_id": conv_id,
+        "canal_esteira": campos_conv.get("canal", "meta"),   # 07/12/2026: em que número a esteira deste lead está
         "templates_enviados": firestore.ArrayUnion([{"codigo": dec.template, "template": nome_tpl, "em": agora, "wamid": wamid, "motivo": dec.motivo}]),
         "proximo_recontato_em": None}, merge=True)
     hoje = datetime.now(FUSO).strftime("%Y-%m-%d")
     db.collection("disparos_diarios").document(hoje).set(
         {"enviados": firestore.Increment(1), f"por_template.{dec.template}": firestore.Increment(1)}, merge=True)
+    return conv_id

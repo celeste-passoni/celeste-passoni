@@ -2,7 +2,9 @@
 -- Grão: 1 linha por celular (o lead mais recente do número), só de quem JÁ É lead perdido pela regra nova.
 -- Regra nova:
 --   * Lead perdido = criado há 24 HORAS CORRIDAS ou mais e sem agendamento (antes: 3º dia útil, coluna dentro_2_dias_uteis).
---   * Celular de final 0, 1, 2 ou 3 → Celeste. Finais 0 e 1 recebem o template às 11h; finais 2 e 3 às 20h (hora de São Paulo).
+--   * Celular de final 0, 1, 2 ou 3 → Celeste. 07/12/2026 (clínica): a rotina roda às 11h e às 20h, todos os dias, e cada lead
+--     entra na primeira rodada depois de completar 24 h, sem olhar o final. `hora_envio` só vale para o ESTOQUE no primeiro dia
+--     (metade às 11h, finais 0 e 1; metade às 20h, finais 2 e 3).
 --   * Celular de final 4 a 9 → atendente de resgate (sem horário fixo).
 -- Mesmos filtros da frente 'Perdidos' do funil de resgate: agendou = não, participou_acao_lead_perdidos = não, status do
 -- sistema web diferente de 'Não quer', 1 linha por celular. Ficam fora também: quem pediu para sair à Celeste (opt-out),
@@ -15,10 +17,15 @@
 WITH
 regra AS (
   SELECT * FROM UNNEST([
-    STRUCT(0 AS final_celular, 'Celeste' AS responsavel, 11 AS hora_envio, 'Celeste 11h (finais 0 e 1)' AS grupo),
-    STRUCT(1, 'Celeste', 11, 'Celeste 11h (finais 0 e 1)'),
-    STRUCT(2, 'Celeste', 20, 'Celeste 20h (finais 2 e 3)'),
-    STRUCT(3, 'Celeste', 20, 'Celeste 20h (finais 2 e 3)')])
+    STRUCT(0 AS final_celular, 'Celeste' AS responsavel, 11 AS hora_envio, 'Celeste (finais 0 a 3)' AS grupo),
+    STRUCT(1, 'Celeste', 11, 'Celeste (finais 0 a 3)'),
+    STRUCT(2, 'Celeste', 20, 'Celeste (finais 0 a 3)'),
+    STRUCT(3, 'Celeste', 20, 'Celeste (finais 0 a 3)')])
+),
+atendimento AS (   -- protocolo do atendimento no MarketZap (o id do lead é o id do atendimento): a Celeste localiza e move por ele
+  SELECT id, ANY_VALUE(CAST(protocol AS STRING) HAVING MAX updated_at) AS protocolo
+  FROM `vertical-theory-489419-a7.bronze.mktzap_historico_contatos`
+  GROUP BY id
 ),
 numeros_teste AS (
   SELECT DISTINCT CAST(contato AS STRING) AS contato FROM `vertical-theory-489419-a7.ia_atendimento.numeros_teste`
@@ -39,6 +46,7 @@ leads AS (
     t.nome,
     REGEXP_REPLACE(CAST(t.celular_sem_ddd AS STRING), r'[^0-9]', '') AS celular_sem_ddd,
     t.primeira_origem,
+    (t.cpf IS NOT NULL AND TRIM(CAST(t.cpf AS STRING)) != '') AS tem_cpf,
     t.created_at AS criado_em,
     LOWER(CAST(t.dentro_2_dias_uteis AS STRING)) IN ('não', 'nao') AS perdido_regra_anterior,
     s.status AS status_sistemaweb,
@@ -56,6 +64,7 @@ leads AS (
 )
 SELECT
   l.lead_id,
+  a.protocolo,
   l.contact_id,
   l.nome,
   CONCAT('55', l.celular_sem_ddd) AS contato,
@@ -65,6 +74,7 @@ SELECT
   r.hora_envio,
   COALESCE(r.grupo, 'Atendente (finais 4 a 9)') AS grupo,
   l.primeira_origem,
+  l.tem_cpf,
   l.criado_em,
   DATETIME(l.criado_em, 'America/Sao_Paulo') AS criado_em_sp,
   DATETIME(TIMESTAMP_ADD(l.criado_em, INTERVAL 24 HOUR), 'America/Sao_Paulo') AS perdido_desde_sp,
@@ -85,6 +95,7 @@ SELECT
   CURRENT_TIMESTAMP() AS gerado_em
 FROM leads l
 CROSS JOIN frescor f
+LEFT JOIN atendimento a ON a.id = l.lead_id
 LEFT JOIN regra r ON r.final_celular = SAFE_CAST(RIGHT(l.celular_sem_ddd, 1) AS INT64)
 LEFT JOIN conversa_celeste c ON c.contato = CONCAT('55', l.celular_sem_ddd)
 LEFT JOIN numeros_teste nt ON nt.contato = CONCAT('55', l.celular_sem_ddd)

@@ -123,6 +123,7 @@ def contexto_lead(conversa: dict) -> str:
                           "NUNCA deduza que um agendamento falhou ou mudou a partir de buscar_horarios: o horário do lead nunca aparece como livre justamente porque está reservado para ele.")
     if conversa.get("origem") == "espontaneo":
         linhas.append("- Origem: espontâneo (o lead escreveu primeiro; nenhum template foi enviado a ele)")
+    linhas.extend(_linhas_recepcao(conversa))
     for rotulo, chave in (("Nome", "nome"), ("Telefone", "contato"), ("Frente", "frente"), ("Origem", "origem") if conversa.get("origem") != "espontaneo" else ("", ""),
                           ("Último contato anterior", "ultimo_contato_anterior"), ("Resumo da conversa anterior", "resumo_contexto"),
                           ("Objeção anterior", "objecao_anterior"), ("Modalidade de interesse", "modalidade_interesse"),
@@ -136,6 +137,32 @@ def contexto_lead(conversa: dict) -> str:
         elif v:
             linhas.append(f"- {rotulo}: {v}")
     return "\n".join(linhas)
+
+
+def _linhas_recepcao(conversa: dict) -> list[str]:
+    """07/12/2026 (clínica): o lead veio da recepção para a Celeste no número oficial. O que ela precisa saber da conversa
+    anterior e como entrar nela (jobs/passagem.py grava estes campos)."""
+    linhas = []
+    resumo, pendencia = conversa.get("resumo_recepcao"), conversa.get("pendencia_recepcao")
+    if conversa.get("assumida_da_recepcao"):
+        linhas.append(
+            "- ATENDIMENTO ASSUMIDO DA RECEPÇÃO: esta conversa já estava em andamento com a equipe da clínica, neste mesmo WhatsApp, e "
+            "agora é sua. As mensagens da equipe aparecem no histórico marcadas como enviadas por uma pessoa da equipe. Para o lead é a "
+            "MESMA conversa: continue do ponto em que parou, no mesmo assunto e no mesmo tom. NÃO se apresente, NÃO cumprimente de novo, "
+            "NÃO diga que está assumindo o atendimento nem que é outra pessoa, e não repita o que já foi informado nem pergunte de novo "
+            "o que o lead já respondeu. Só diga o seu nome em dois casos: se o lead perguntar com quem está falando, ou se ele te chamar "
+            "por outro nome (o de uma atendente). Aí corrija com naturalidade, em uma frase, dizendo que quem está atendendo agora é a "
+            "Celeste, e siga a conversa.")
+        if conversa.get("atendente_anterior"):
+            linhas.append(f"- Atendente que falava com o lead antes de você: {conversa['atendente_anterior']} (não use esse nome; não é você).")
+    elif resumo or conversa.get("conversa_recepcao_importada"):
+        linhas.append("- Este lead JÁ CONVERSOU com a recepção da clínica neste mesmo WhatsApp antes do seu contato (as mensagens da equipe "
+                      "estão no histórico, marcadas). Use o que já foi dito: não repita informação que ele já recebeu nem pergunte de novo o que ele já respondeu.")
+    if resumo:
+        linhas.append(f"- Resumo da conversa com a recepção: {resumo}")
+    if pendencia:
+        linhas.append(f"- O que ficou em aberto por último: {pendencia}")
+    return linhas
 
 
 DIAS = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"]

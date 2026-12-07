@@ -12,27 +12,32 @@ Volumes e resposta em até 3 dias, medidos nos 2 meses (atendente de referência
                                                               → e em 29/10/2026 por resgate_video_solicitacao_pendente (oferece o vídeo; a antiga virou T2r)
   T3 (antigo) duas modalidades (frio)   3.874 envios · 10%   → substituído em 14/10/2026 por resgate_solicitacao_ainda_pendente (UTILITY)
   T4 (antigo) demonstrou interesse      2.090 envios ·  5%   → substituído em 14/10/2026 por resgate_solicitacao_encerramento (UTILITY)
+
+07/12/2026 (clínica): a esteira passou para o número oficial da clínica (MarketZap, WABA 1470345631783377) com três templates
+novos, todos com o prefixo `celeste_` e o número da ordem: T1 = celeste_1 (primeiro contato, UTILITY), T2 = celeste_2 (diferenciais
++ vídeo da Dra. Luciana, MARKETING) e T4 = celeste_3 (encerramento). Os de antes estão em HISTORICO. Os demais (T2r, TL, TR e os
+de consulta) têm o mesmo texto nos dois números: aqui fica o nome do número antigo e o de-para para o oficial está em
+`mktzap.templates` do YAML (celeste_4 … celeste_11).
 """
 from __future__ import annotations
 
 RODAPE = "Se preferir não receber mais mensagens, responda SAIR."   # rodapé do template na Meta (opt-out); o corpo é o da clínica
 
 TEMPLATES: dict[str, dict] = {
-    "T1": {   # 28/10/2026 (decisão da clínica): pergunta sobre os cabelos, com imagem da Dra. Luciana. MARKETING (Meta id 1827070681628958). {1} = primeiro nome
-        "nome": "resgate_queda_3cm_v2",   # 28/10: a pergunta final virou convite ("Quer que a gente avalie…?") para casar com os botões; v1 = 958115566957712
-        "corpo": ("Oi, {1}! Você sabia que um fio saudável cresce cerca de 3 cm em 3 meses? 🌱\n"
-                  "Já faz uns 3 meses desde que conversamos, e muita coisa pode ter mudado nos seus fios. Quer que a gente avalie como eles estão hoje?"),
-        "botoes": ["Quero agendar uma consulta", "Não tenho interesse"],   # 28/10 (clínica editou na Meta); quick replies (payload = texto); fluxo em ia/t1_botoes do YAML
-        "imagem": "https://storage.googleapis.com/celeste-videos-vertical-theory-489419-a7/templates/t1_queda_3cm_h.jpg",   # 04/11/2026: versão horizontal 1200x628 (o WhatsApp cortava a vertical: rosto e texto fora); cópia e gerador em midia/templates/
-        "imagem_descricao": "foto da Dra. Luciana Passoni com o texto \"Você sabia? Um fio saudável cresce 3 cm em 3 meses.\", uma régua de hoje a 3 meses e \"Como estão seus cabelos hoje?\"",
+    "T1": {   # 07/12/2026 (clínica): primeiro contato no número oficial, 24 h depois de o lead entrar sem agendar. Sem imagem e SEM
+              # variável de data ("há alguns dias" é texto fixo, escolha da clínica). Cadastrado como UTILITY (Meta id 2681861208947626)
+        "nome": "celeste_1_atendimento_em_aberto",
+        "corpo": ("Olá, {1}! Aqui é a Celeste, da Passoni Clinic. Recebemos o seu contato há alguns dias e o seu atendimento ficou em aberto, "
+                  "sem o agendamento concluído. Posso dar continuidade por aqui?"),
+        "botoes": ["Sim, pode continuar", "Não tenho interesse"],   # o 1º vai para a Celeste como texto; o 2º é opt-out (t1_botoes.sair_outros_rotulos)
         "sem_rodape": True,
     },
-    "T2": {   # 29/10/2026 (decisão da clínica): 1 dia após o T1, SÓ para quem não respondeu nada. UTILITY.
-              # 06/11/2026 (clínica): o "Agora não" (7% de cliques, 2,5x o vídeo, zero respostas depois) saiu; entra opt-out de verdade.
-              # A v2 (3 botões, com "Prefiro agendar direto", Meta id 1214650231228426) foi recategorizada como MARKETING e NÃO é usada; a v3 (2 botões) é UTILITY
-        "nome": "resgate_video_solicitacao_pendente_v3",
-        "corpo": ("Olá, {1}. Sua solicitação de consulta na Passoni Clinic ainda está pendente. "
-                  "Antes de seguir, a Dra. Luciana Passoni gravou um vídeo curto sobre queda de cabelo que pode te ajudar. Quer receber?"),
+    "T2": {   # 07/12/2026 (clínica): 1 dia após o T1, SÓ para quem não respondeu nada: diferenciais da clínica + vídeo da Dra. Luciana.
+              # O corpo começa com "Olá" porque a Meta não aceita corpo iniciado por variável. MARKETING (Meta id 1718116919868495)
+        "nome": "celeste_2_video_dra_luciana",
+        "corpo": ("Olá, {1}! É natural pesquisar mais de uma clínica antes de decidir onde cuidar do seu cabelo. "
+                  "A Passoni Clinic é 100% dedicada ao couro cabeludo e aos fios, com protocolos criados pela Dra. Luciana Passoni. "
+                  "Ela gravou um vídeo curto sobre queda de cabelo que pode te ajudar. Quer receber?"),
         "botoes": ["Quero ver o vídeo", "Não tenho interesse"],
         "video_botao": "dra_luciana",   # "Quero ver o vídeo" → este vídeo, sem passar pelo modelo (orquestrador/_responder_quero_video)
         "sem_rodape": True,
@@ -51,8 +56,9 @@ TEMPLATES: dict[str, dict] = {
         "botoes": ["Quero continuar", "Agora não"],
         "sem_rodape": True,
     },
-    "T4": {   # aprovado pela clínica em 14/10/2026 (UTILITY). 7 dias após o T3: aviso de encerramento da solicitação
-        "nome": "resgate_solicitacao_encerramento_v2",   # 03/11/2026 (clínica): botões novos; a v1 (Quero continuar · Pode encerrar) continua aprovada na Meta
+    "T4": {   # aviso de encerramento da solicitação, 3 dias após o T2. 07/12/2026: mesmo texto e botões do resgate_solicitacao_encerramento_v2,
+              # cadastrado no número oficial (Meta id 29593573180295334; aprovado como MARKETING, revisão de categoria pedida pela clínica)
+        "nome": "celeste_3_solicitacao_encerramento",
         "corpo": ("Olá, {1}. Como não tivemos o seu retorno, vamos encerrar a sua solicitação de consulta na Passoni Clinic. "
                   "Se ainda quiser agendar, responda esta mensagem."),
         "botoes": ["Sim, tenho interesse", "Encerrar solicitação"],   # "Sim, tenho interesse" vai para a Celeste (como qualquer texto); "Encerrar solicitação" = opt-out com despedida própria
@@ -85,20 +91,25 @@ ETAPAS = {   # código → (rótulo da etapa no funil, ordem). TR e T2r ficam fo
 }
 
 METADADOS: dict[str, dict] = {   # templates EM USO (mesmas chaves de TEMPLATES)
-    "T1": {"versao": 3, "categoria": "MARKETING", "em_uso_desde": "2026-10-28",
-           "com_interesse": ["Quero agendar uma consulta"], "sem_interesse": ["Não tenho interesse"]},
-    "T2": {"versao": 4, "categoria": "MARKETING", "em_uso_desde": "2026-11-06",   # v3 na Meta (a v2 de 3 botões é a versão 3 do de-para); cadastrada como UTILITY, aprovada como MARKETING (06/11/2026)
+    "T1": {"versao": 4, "categoria": "UTILITY", "em_uso_desde": "2026-12-08",   # número oficial (MarketZap)
+           "com_interesse": ["Sim, pode continuar"], "sem_interesse": ["Não tenho interesse"]},
+    "T2": {"versao": 5, "categoria": "MARKETING", "em_uso_desde": "2026-12-08",
            "com_interesse": ["Quero ver o vídeo"], "sem_interesse": ["Não tenho interesse"]},
     "T2r": {"versao": 1, "categoria": "UTILITY", "em_uso_desde": "2026-10-29",
             "com_interesse": ["Quero continuar"], "sem_interesse": ["Agora não"]},
     "T3": {"versao": 1, "categoria": "UTILITY", "em_uso_desde": "2026-10-14", "em_uso_ate": "2026-11-05",   # 06/11/2026: saiu da esteira (encerramento vai 3 dias após o T2); o texto continua aqui para o histórico e envios manuais
            "com_interesse": ["Quero continuar"], "sem_interesse": ["Agora não"]},
-    "T4": {"versao": 2, "categoria": "UTILITY", "em_uso_desde": "2026-11-03", "etapa_funil": "T3",   # 05/11/2026 (clínica): encerramento conta como T3 no funil até a revisão dos templates (em 03/11 o T3 foi pulado e 81 leads foram do T2 direto para ele)
+    "T4": {"versao": 3, "categoria": "MARKETING", "em_uso_desde": "2026-12-08", "etapa_funil": "T3",   # 05/11/2026 (clínica): encerramento conta como T3 no funil até a revisão dos templates (em 03/11 o T3 foi pulado e 81 leads foram do T2 direto para ele)
            "com_interesse": ["Sim, tenho interesse"], "sem_interesse": ["Encerrar solicitação"]},
     "TR": {"versao": 1, "categoria": "UTILITY", "em_uso_desde": "2026-10-25", "com_interesse": [], "sem_interesse": []},
     "TL": {"versao": 1, "categoria": "UTILITY", "em_uso_desde": "2026-11-09",
            "com_interesse": ["Sim, vamos continuar"], "sem_interesse": ["Não tenho interesse"]},
 }
+
+_T2_VIDEO_PENDENTE = ("Olá, {1}. Sua solicitação de consulta na Passoni Clinic ainda está pendente. "
+                      "Antes de seguir, a Dra. Luciana Passoni gravou um vídeo curto sobre queda de cabelo que pode te ajudar. Quer receber?")
+_T1_QUEDA_3CM = ("Oi, {1}! Você sabia que um fio saudável cresce cerca de 3 cm em 3 meses? 🌱\n"
+                 "Já faz uns 3 meses desde que conversamos, e muita coisa pode ter mudado nos seus fios. Quer que a gente avalie como eles estão hoje?")
 
 HISTORICO: list[dict] = [   # templates que já saíram de uso (continuam no de-para para o histórico do funil)
     {"codigo": "T1", "nome": "resgate_solicitacao_pendente", "versao": 1, "categoria": "UTILITY",
@@ -116,14 +127,27 @@ HISTORICO: list[dict] = [   # templates que já saíram de uso (continuam no de-
     {"codigo": "T2", "nome": "resgate_video_solicitacao_pendente", "versao": 2, "categoria": "UTILITY",
      "em_uso_desde": "2026-10-29", "em_uso_ate": "2026-11-06", "botoes": ["Quero ver o vídeo", "Agora não"],
      "com_interesse": ["Quero ver o vídeo"], "sem_interesse": ["Agora não"],
-     "corpo": TEMPLATES["T2"]["corpo"]},
+     "corpo": _T2_VIDEO_PENDENTE},
     {"codigo": "T2", "nome": "resgate_video_solicitacao_pendente_v2", "versao": 3, "categoria": "MARKETING",   # 3 botões; aprovada como MARKETING e nunca enviada (06/11/2026)
      "em_uso_desde": "2026-11-06", "em_uso_ate": "2026-11-06", "botoes": ["Quero ver o vídeo", "Prefiro agendar direto", "Não tenho interesse"],
      "com_interesse": ["Quero ver o vídeo", "Prefiro agendar direto"], "sem_interesse": ["Não tenho interesse"],
-     "corpo": TEMPLATES["T2"]["corpo"]},
+     "corpo": _T2_VIDEO_PENDENTE},
     {"codigo": "T4", "nome": "resgate_solicitacao_encerramento", "versao": 1, "categoria": "UTILITY", "etapa_funil": "T3",
      "em_uso_desde": "2026-10-14", "em_uso_ate": "2026-11-02", "botoes": ["Quero continuar", "Pode encerrar"],
      "com_interesse": ["Quero continuar"], "sem_interesse": ["Pode encerrar"],
+     "corpo": TEMPLATES["T4"]["corpo"]},
+    # 07/12/2026: os três da esteira no número antigo (a esteira passou para o número oficial com os celeste_1, 2 e 3)
+    {"codigo": "T1", "nome": "resgate_queda_3cm_v2", "versao": 3, "categoria": "MARKETING",
+     "em_uso_desde": "2026-10-28", "em_uso_ate": "2026-12-07", "imagem": True, "botoes": ["Quero agendar uma consulta", "Não tenho interesse"],
+     "com_interesse": ["Quero agendar uma consulta"], "sem_interesse": ["Não tenho interesse"],
+     "corpo": _T1_QUEDA_3CM},
+    {"codigo": "T2", "nome": "resgate_video_solicitacao_pendente_v3", "versao": 4, "categoria": "MARKETING",   # cadastrada como UTILITY, aprovada como MARKETING (06/11/2026)
+     "em_uso_desde": "2026-11-06", "em_uso_ate": "2026-12-07", "botoes": ["Quero ver o vídeo", "Não tenho interesse"],
+     "com_interesse": ["Quero ver o vídeo"], "sem_interesse": ["Não tenho interesse"],
+     "corpo": _T2_VIDEO_PENDENTE},
+    {"codigo": "T4", "nome": "resgate_solicitacao_encerramento_v2", "versao": 2, "categoria": "UTILITY", "etapa_funil": "T3",
+     "em_uso_desde": "2026-11-03", "em_uso_ate": "2026-12-07", "botoes": ["Sim, tenho interesse", "Encerrar solicitação"],
+     "com_interesse": ["Sim, tenho interesse"], "sem_interesse": ["Encerrar solicitação"],
      "corpo": TEMPLATES["T4"]["corpo"]},
 ]
 

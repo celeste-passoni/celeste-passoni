@@ -96,6 +96,16 @@ def canal_do_numero(phone_number_id: Optional[str]) -> Optional[str]:
     return None
 
 
+def fora_do_teste(numero: Optional[str]) -> bool:
+    """04/12/2026 (clínica): enquanto o MarketZap está em TESTE, a Celeste só atende no número oficial os números de
+    `mktzap.somente_numeros`. Lista vazia = sem trava (produção). 07/12/2026: vale também para TODO template que sai pelo
+    MarketZap (esteira, retorno, lembrete, consulta), não só para as respostas."""
+    so = {str(x) for x in (cfg().get("somente_numeros") or [])}
+    if not so:
+        return False
+    return not (set(telefones.variantes(str(numero or ""))) & so)
+
+
 def para_conversa(conv: Optional[dict], padrao=None):
     """Canal de uma conversa já existente."""
     if (conv or {}).get("canal") == "mktzap":
@@ -323,6 +333,8 @@ class CanalMktZap:
     def enviar_template(self, para: str, nome: str, parametros_corpo: list[str], idioma: str = "pt_BR",
                         imagem_cabecalho: Optional[str] = None) -> str:
         self.atendimento, self.setor_anterior, self.operador_removido = None, None, None   # os jobs usam a mesma instância para vários leads
+        if fora_do_teste(para):   # trava de teste: nenhum template sai pelo número oficial para quem não está na lista
+            raise MktZapErro("número fora do teste do MarketZap (mktzap.somente_numeros): template não enviado")
         if imagem_cabecalho:
             log.warning("template %s com imagem no cabeçalho: a API do MarketZap não documenta como enviar a imagem (pergunta ao suporte)", nome)
         hsm_id = self._mapa_hsm().get(self.nome_no_mktzap(nome))

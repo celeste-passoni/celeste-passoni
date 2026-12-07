@@ -198,6 +198,8 @@ def _conversa_mktzap(telefone: str, nome: str | None = None):
     recente = _conversa_fechada_recente(numeros, "mktzap")
     if recente is not None and (recente.to_dict() or {}).get("status") == "Encaminhado à recepção":
         return None   # lead já passado para a equipe: a conversa segue com as pessoas no MarketZap
+    if recente is None and config.parametros().get("mktzap", {}).get("reabrir_conversa_do_lead"):
+        recente = _conversa_do_lead_da_celeste(numeros)   # 07/12/2026: lead da Celeste fica com a Celeste, mesmo depois de dias
     if recente is None:
         cfg = db.collection("config").document("atendimento").get().to_dict() or {}
         testes = {str(x) for x in (cfg.get("numeros_teste") or [])}
@@ -216,6 +218,29 @@ def _conversa_mktzap(telefone: str, nome: str | None = None):
         campos["wa_id"] = telefone
     recente.reference.set(campos, merge=True)
     return recente.reference
+
+
+def _conversa_do_lead_da_celeste(numeros: list[str]):
+    """07/12/2026 (clínica): lead que continua na base da Celeste no número oficial (elegível, sem opt-out, esteira no MarketZap) e
+    volta a escrever depois de a conversa dela ter fechado: devolve a última conversa dele nesse canal, para ser reaberta com o
+    histórico. Não vale para quem a Celeste passou à equipe nem para conversa reiniciada pelo painel."""
+    for n in numeros:
+        lead = db.collection("leads").document(n).get().to_dict() or {}
+        if not lead.get("elegivel") or lead.get("opt_out") or lead.get("canal_esteira") != "mktzap" or int(lead.get("passo") or 0) <= 0:
+            continue
+        melhor, melhor_em = None, None
+        for c in db.collection("conversas").where("contato", "==", n).stream():
+            d = c.to_dict() or {}
+            if _canal(d) != "mktzap" or d.get("aberta"):
+                continue
+            em = max((v for v in (d.get("ultima_msg_celeste_em"), d.get("ultima_msg_lead_em"), d.get("ultimo_template_em"), d.get("criado_em"))
+                      if isinstance(v, datetime)), default=None)
+            if em is not None and (melhor_em is None or em > melhor_em):
+                melhor, melhor_em = c, em
+        if melhor is not None:
+            status = (melhor.to_dict() or {}).get("status")
+            return None if status in ("Encaminhado à recepção", "Encerrada (reiniciada)") else melhor
+    return None
 
 
 def _conversa_fechada_recente(numeros: list[str], nome_canal: str = "meta"):

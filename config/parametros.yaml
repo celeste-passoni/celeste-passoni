@@ -438,6 +438,9 @@ leads_perdidos:
     tabela_leads: "vertical-theory-489419-a7.gold.leads"
     tabela_status: "vertical-theory-489419-a7.gold.sistemaweb_perdidos"
     join: "nome + celular_sem_ddd = status.contato"      # como na query da clínica
+    origem: "segmentacao"                                # 07/12/2026 (clínica): "segmentacao" = Leads Perdidos de 24 h corridas, lidos na hora da view abaixo | "funil" = frente 'Perdidos IA' de automacoes.resgate_leads_diario (base de 3 a 4 meses, até 07/12/2026)
+    tabela_segmentacao: "vertical-theory-489419-a7.ia_atendimento.vw_leads_perdidos_segmentacao"   # SQL em src/celeste/jobs/sql/; o job de espelho recria a view
+  escopo_finais: [0, 1, 2, 3]                            # 04/12/2026 (clínica): a Celeste fica com os celulares de final 0 a 3; 4 a 9 são das atendentes. Vazio = todos
   filtros:                                             # = query oficial da clínica (02/10/2026)
     janela_meses_min: 3                                # criados há MAIS de 3 meses...
     janela_meses_max: 4                                # ...e até 4 meses atrás. Quem já entrou na esteira fica até o fim do ciclo.
@@ -505,6 +508,7 @@ modelos:
   conversa_fallback: "claude-sonnet-5-5" # se o principal falhar (5xx, limite, timeout) após 1 retentativa
   auxiliar: "claude-haiku-4-5"         # resumos e classificação
   lembretes: "claude-haiku-4-5"        # lembretes de retomada (frase curta; 1/10 do custo do Opus)
+  triagem: "claude-haiku-5-5"          # 07/12/2026: lê a conversa da recepção antes de a Celeste assumir o lead (jobs/passagem.py); frações de centavo por lead
   esforco: "medium"                    # low | medium | high — a clínica preferiu medium (09/10/2026)
   max_tokens_resposta: 1500
   max_chamadas_por_resposta: 8         # limite do ciclo de ferramentas por vez do lead
@@ -542,34 +546,61 @@ mktzap:
   setor_passagem_id: 38306              # "Comercial - resgate": para onde vai o lead quando a Celeste passa para a equipe
   atendimento_automatico: true          # is_auto no send-hsm: o atendimento fica sem operador (confirmar no 1º teste)
   video: "mktzap"                       # 03/12/2026: "mktzap" = vídeo de verdade pelo MarketZap (media.type video, liberado pelo suporte e testado) | "link" = texto com o link do vídeo | "meta" = vídeo direto pela Meta (sem permissão no número oficial)
-  templates: {}                         # nome do template na Meta atual → nome no número oficial, quando forem diferentes
+  templates:                            # nome do template no número antigo → nome no número oficial, quando forem diferentes
+    # 07/12/2026: cópias cadastradas na WABA oficial com o prefixo celeste_ e o número da ordem (mesmo texto e botões dos originais).
+    # Os três da esteira (celeste_1, 2 e 3) têm texto próprio e ficam em disparos.templates / templates_texto.py
+    resgate_solicitacao_segue_pendente: celeste_4_solicitacao_segue_pendente      # T2r
+    retomada_conversa_em_aberto: celeste_5_retomada_conversa_em_aberto            # TL
+    retorno_combinado: celeste_6_retorno_combinado                                # TR
+    consulta_48_horas: celeste_7_consulta_48_horas                                # C48
+    consulta_confirmar_24_horas: celeste_8_consulta_confirmar_24_horas            # C24
+    consulta_hoje: celeste_9_consulta_hoje                                        # CHOJ
+    faltou_a_consulta: celeste_10_faltou_a_consulta                               # CFAL
+    consulta_cancelada_clinica: celeste_11_consulta_cancelada_clinica             # CCAN
   limite_texto: 3900                    # 03/12/2026: o suporte subiu o limite do send-message-waent de 255 para 4000 (testado: 4000 passa, 4096 dá 422); acima disso, mensagens seguidas
   somente_numeros: ["5511999405671"]    # 04/12/2026 (clínica): enquanto o MarketZap está em TESTE, a Celeste só atende ESTES números no número oficial (com ou sem template). Os demais, mesmo os de numeros_teste, ficam com a equipe. Lista vazia = sem essa trava
   procurar_atendimento_minutos: 30      # janela da busca do atendimento pelo telefone (updatedFrom), quando não há contact_id
+  trazer_de_volta: true                 # 07/12/2026 (clínica): lead da Celeste fica com a Celeste. Se ele escreve e o MarketZap abriu (ou alguém moveu) o atendimento em outro setor, a Celeste traz de volta para o setor dela e responde
+  reabrir_conversa_do_lead: true        # 07/12/2026: lead ainda na base da Celeste que volta a escrever depois de a conversa dela fechar (qualquer tempo) reabre a MESMA conversa, com o histórico. Não vale para quem ela passou à equipe nem para quem saiu da base
 
 disparos:
   ativo: false                          # chave geral: nada sai enquanto false
-  canal: "meta"                         # 25/11/2026: "meta" = número atual da Celeste | "mktzap" = número oficial, pelo MarketZap, no setor da Celeste (bloco mktzap)
+  canal: "mktzap"                       # 07/12/2026 (clínica): a esteira sai pelo número oficial. "meta" = número antigo da Celeste (só responde) | "mktzap" = número oficial, pelo MarketZap, no setor da Celeste (bloco mktzap)
   limite_diario: 100                    # templates por dia (todas as frentes)
   limite_por_execucao: 25               # por rodada do job (roda de hora em hora no horário permitido; 25/10/2026: era a cada 30 min)
-  horario: { dias_uteis: false, inicio: 9, fim: 18 }  # hora local (America/Sao_Paulo). 06/11/2026 (clínica): todos os dias, fim de semana também
+  horario: { dias_uteis: false, inicio: 9, fim: 18 }  # hora local (America/Sao_Paulo). 06/11/2026 (clínica): todos os dias, fim de semana também. Com `rodadas` preenchido, inicio/fim não valem
+  # 07/12/2026 (clínica): a esteira roda em duas RODADAS por dia, todos os dias, sem separar por final do celular. O lead entra na
+  # primeira rodada depois de completar 24 h corridas da criação. Cada rodada fica aberta `rodada_duracao_horas` (o Cloud Scheduler
+  # chama o job várias vezes dentro dela: dá conta do volume e tenta de novo quem estava em conversa ao vivo com a recepção).
+  rodadas: [11, 20]
+  rodada_duracao_horas: 2
+  divisao_por_final:                    # só o ESTOQUE do primeiro dia é dividido: metade às 11h, metade às 20h. Fora destas datas, sem divisão
+    "2026-12-08": { 11: [0, 1], 20: [2, 3] }
+  recarregar_base_minutos: 90           # a rodada recarrega a base (segmentação, lida na hora) se a última carga tem mais que isto
+  pausa_troca_canal_dias: 1             # quem estava no meio da esteira no número antigo e nunca respondeu recomeça pelo T1 no número oficial, com este intervalo mínimo desde o último template
+  intervalo_entre_envios_segundos_mktzap: [1, 3]      # no MarketZap cada lead já leva alguns segundos (TI Saúde, conversa da recepção, triagem, envio)
+  passagem:                             # recepção → Celeste no primeiro contato pelo número oficial (src/celeste/jobs/passagem.py)
+    ativa: true
+    conferir_tisaude: true              # na hora da rodada: celular com consulta marcada no TI Saúde não é abordado e sai da base
+    protecao_ao_vivo_minutos: 30        # alguém (lead ou atendente) escreveu há menos que isto: não corta a conversa; tenta de novo na próxima passada da rodada
+    continuar_pelo_contexto: true       # atendimento aberto e janela de 24 h aberta: sem template e sem apresentação, a Celeste continua a conversa da recepção
   retorno_hora_padrao: 10               # 02/11/2026: retorno combinado pedido só com a data ("me chama na terça") sai às 10h (antes: meia-noite)
   intervalo_entre_envios_segundos: [4, 12]            # ritmo humano entre um lead e outro
   priorizar: "mais_recentes"            # mais_recentes | mais_antigos
   # Os MESMOS templates que a clínica usa hoje no MarketZap (decisão de 09/10/2026); textos em src/celeste/jobs/templates_texto.py
   templates:                            # nome na Meta (idioma pt_BR); {{1}} = primeiro nome
-    T1: resgate_queda_3cm_v2   # 28/10/2026 (decisão da clínica): "Você sabia que um fio saudável cresce cerca de 3 cm em 3 meses? … Quer que a gente avalie como eles estão hoje?", imagem da Dra., botões Quero agendar uma consulta · Não tenho interesse (MARKETING, Meta id 1827070681628958; a v1 958115566957712 terminava em "Como estão seus cabelos hoje?"). Antes: resgate_solicitacao_pendente_v2
-    T2: resgate_video_solicitacao_pendente_v3   # 29/10/2026 (decisão da clínica): "ainda está pendente… a Dra. gravou um vídeo… Quer receber?" (UTILITY). 06/11/2026: v3 com botões Quero ver o vídeo · Não tenho interesse (a v1 tinha "Agora não"; a v2, com 3 botões, virou MARKETING na Meta e não é usada). Só para quem não respondeu o T1
+    T1: celeste_1_atendimento_em_aberto   # 07/12/2026 (clínica): "Aqui é a Celeste… o seu atendimento ficou em aberto… Posso dar continuidade por aqui?", botões Sim, pode continuar · Não tenho interesse (UTILITY, número oficial, Meta id 2681861208947626). Até 07/12: resgate_queda_3cm_v2 (número antigo, imagem da Dra.)
+    T2: celeste_2_video_dra_luciana       # 07/12/2026 (clínica): diferenciais da clínica + "a Dra. gravou um vídeo curto… Quer receber?", botões Quero ver o vídeo · Não tenho interesse (MARKETING, Meta id 1718116919868495). Só para quem não respondeu o T1. Até 07/12: resgate_video_solicitacao_pendente_v3
     T2r: resgate_solicitacao_segue_pendente  # o T2 de 13/10 ("sua solicitação segue pendente"); desde 29/10 só no recontato de "Irá nos retornar" e "Agora não"
     T3: resgate_solicitacao_ainda_pendente   # "ainda está pendente" (UTILITY, aprovado pela clínica em 14/10)
-    T4: resgate_solicitacao_encerramento_v2  # "vamos encerrar a sua solicitação" (UTILITY). 03/11/2026 (clínica): botões Sim, tenho interesse · Encerrar solicitação (Meta id 1439056767665911); v1 (Quero continuar · Pode encerrar) = 1088086500736244
+    T4: celeste_3_solicitacao_encerramento   # "vamos encerrar a sua solicitação", botões Sim, tenho interesse · Encerrar solicitação. 07/12/2026: cópia no número oficial (Meta id 29593573180295334; aprovada como MARKETING, revisão de categoria pedida). Até 07/12: resgate_solicitacao_encerramento_v2 (UTILITY, número antigo)
     TR: retorno_combinado                    # "como combinamos, estou retomando a nossa conversa" (UTILITY; decisão da clínica em 25/10: substitui o T2 no retorno em data pedida)
   templates_reserva: {}                 # 06/11/2026: se o principal não estiver APPROVED na Meta na hora do disparo, sai o daqui (ex.: T2: nome_da_reserva). Vazio desde que a v3 do T2 foi aprovada
   templates_alternativos:               # versões com gancho de vídeo, cadastradas em 15/10/2026 (aprovadas pela clínica); entram na esteira só depois da aprovação da Meta e do fluxo dos botões
     T4v: { nome: resgate_video_encerramento, quando: "Alternativa ao T4 (7 dias depois do T3): antes de encerrar, oferece um vídeo. 'Quero ver o vídeo' → vídeo casos_sucesso + Celeste; 'Pode encerrar' → opt-out.", video: casos_sucesso }
   status_apos_template: { T1: "Template enviado (1°)", T2: "Template enviado (2°)", T2r: "Template enviado (2°)", T3: "Template enviado (2°)", T4: "Template enviado (3°)", TR: "Template enviado (2°)" }   # 03/11/2026: T4 era "(1°)" (parecia 1 template só)
   quando:                               # descrição para o painel (página Templates)
-    T1: "Dia 0. Primeiro toque a quem está na base de Leads Perdidos e nunca respondeu."
+    T1: "Primeira rodada (11h ou 20h) depois de o lead completar 24 h corridas sem agendar, pelo número oficial. Antes do envio: confere o TI Saúde, lê a conversa da recepção e faz a triagem. Se o atendimento está aberto e o lead falou há menos de 24 h, a Celeste continua a conversa sem template."
     T2: "1 dia depois do T1, só se o lead não respondeu nada (nem resposta automática) e a entrega do T1 não falhou de vez. 'Quero ver o vídeo' → vídeo da Dra. Luciana sobre queda de cabelo, na hora; 'Não tenho interesse' → despedida e opt-out."
     T2r: "Recontato de quem respondeu e parou: 7 dias depois de 'Irá nos retornar' ou 1 dia depois de 'Agora não' sem motivo."
     T3: "Fora da esteira desde 06/11/2026 (decisão da clínica). Antes: 3 dias depois do T2."

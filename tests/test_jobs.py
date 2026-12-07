@@ -38,7 +38,8 @@ def test_sql_usa_filtros_do_yaml():
 
 
 def _lead(**k):
-    base = {"elegivel": True, "opt_out": False, "status_ia": "Não contatado", "passo": 0, "ultimo_template_em": None}
+    base = {"elegivel": True, "opt_out": False, "status_ia": "Não contatado", "passo": 0, "ultimo_template_em": None,
+            "canal_esteira": "mktzap"}   # 07/12/2026: a esteira é do número oficial; quem vem do número antigo tem teste próprio (test_passagem)
     base.update(k)
     return base
 
@@ -77,14 +78,19 @@ def test_templates_sao_os_da_clinica():
     from celeste.jobs import templates_texto as tt
     assert set(tt.TEMPLATES) == {"T1", "T2", "T2r", "T3", "T4", "TR", "TL"}   # 09/11/2026: TL = retomada de conversa em aberto
     assert tt.TEMPLATES["TR"]["nome"] == "retorno_combinado" and tt.parametros("TR", "Ana") == ["Ana"] and "[botões" not in tt.renderizar("TR", "Ana")
-    assert "cresce cerca de 3 cm em 3 meses" in tt.TEMPLATES["T1"]["corpo"] and "segue pendente" in tt.TEMPLATES["T2r"]["corpo"]
+    # 07/12/2026 (clínica): T1 do número oficial, sem imagem e SEM variável de data ("há alguns dias" é texto fixo)
+    assert "o seu atendimento ficou em aberto" in tt.TEMPLATES["T1"]["corpo"] and "há alguns dias" in tt.TEMPLATES["T1"]["corpo"]
+    assert "{2}" not in tt.TEMPLATES["T1"]["corpo"] and "segue pendente" in tt.TEMPLATES["T2r"]["corpo"]
     assert tt.TEMPLATES["T2r"]["botoes"] == ["Quero continuar", "Agora não"] and "SAIR" not in tt.renderizar("T2", "Ana")
     assert "ainda está pendente" in tt.TEMPLATES["T3"]["corpo"] and "vamos encerrar" in tt.TEMPLATES["T4"]["corpo"]
     assert tt.TEMPLATES["T4"]["botoes"] == ["Sim, tenho interesse", "Encerrar solicitação"] and tt.parametros("T4", "Ana") == ["Ana"]
     assert tt.parametros("T1", "Ana") == ["Ana"] and tt.parametros("T2", "Ana") == ["Ana"] and tt.parametros("T3", "Ana") == ["Ana"]
-    t1 = tt.renderizar("T1", "Ana")   # 28/10/2026: o histórico mostra a imagem e o texto como o lead viu
-    assert t1.startswith("[imagem: foto da Dra. Luciana") and "Oi, Ana! Você sabia" in t1 and "SAIR" not in t1
-    assert tt.TEMPLATES["T1"]["imagem"].startswith("https://storage.googleapis.com/") and "imagem" not in tt.TEMPLATES["T2"]
+    t1 = tt.renderizar("T1", "Ana")
+    assert t1.startswith("Olá, Ana! Aqui é a Celeste, da Passoni Clinic.") and "SAIR" not in t1
+    assert "[botões: Sim, pode continuar · Não tenho interesse]" in t1
+    assert "imagem" not in tt.TEMPLATES["T1"] and "imagem" not in tt.TEMPLATES["T2"]
+    assert [tt.TEMPLATES[c]["nome"] for c in ("T1", "T2", "T4")] == [
+        "celeste_1_atendimento_em_aberto", "celeste_2_video_dra_luciana", "celeste_3_solicitacao_encerramento"]
     assert tt.renderizar("T4", "Ana").startswith("Olá, Ana. Como não tivemos")
 
 
@@ -105,7 +111,7 @@ def test_t2_so_para_quem_nao_respondeu_o_t1():
     # 29/10/2026 (decisão da clínica): T2 = vídeo, só para quem não escreveu nada; status pode continuar "Template enviado (1°)"
     base = dict(status_ia="Template enviado (1°)", passo=1, ultimo_template_em=AGORA - timedelta(days=1))
     assert disparos.decidir(_lead(**base), AGORA).template == "T2"
-    assert disparos.config.parametros()["disparos"]["templates"]["T2"] == "resgate_video_solicitacao_pendente_v3"   # 06/11/2026: opt-out no lugar do "Agora não" (a v2, 3 botões, virou MARKETING)
+    assert disparos.config.parametros()["disparos"]["templates"]["T2"] == "celeste_2_video_dra_luciana"   # 07/12/2026: número oficial
     assert disparos.decidir(_lead(**base, respondeu_em=AGORA - timedelta(hours=5)), AGORA) is None        # resposta automática conta
     assert disparos.decidir(_lead(**base, ultima_msg_lead_em=AGORA - timedelta(hours=5)), AGORA) is None
     assert disparos.decidir(_lead(**base, falha_entrega=131050), AGORA) is None    # parou de receber marketing
@@ -114,7 +120,8 @@ def test_t2_so_para_quem_nao_respondeu_o_t1():
     # quem respondeu e parou volta pelo T2 antigo (T2r), não pelo vídeo
     agora_nao = _lead(status_ia="Agora não", passo=1, ultimo_template_em=AGORA - timedelta(days=2), ultima_msg_lead_em=AGORA - timedelta(days=2))
     assert disparos.decidir(agora_nao, AGORA).template == "T2r"
-    assert tt.renderizar("T2", "Ana").startswith("Olá, Ana. Sua solicitação de consulta na Passoni Clinic ainda está pendente.")
+    assert tt.renderizar("T2", "Ana").startswith("Olá, Ana! É natural pesquisar mais de uma clínica")   # a Meta não aceita corpo iniciado por variável
+    assert any(h["nome"] == "resgate_video_solicitacao_pendente_v3" and h["em_uso_ate"] == "2026-12-07" for h in tt.HISTORICO)
     assert "[botões: Quero ver o vídeo · Não tenho interesse]" in tt.renderizar("T2", "Ana")
     assert tt.METADADOS["T2"] ["sem_interesse"] == ["Não tenho interesse"] and tt.METADADOS["T2"]["com_interesse"] == ["Quero ver o vídeo"]
     assert any(h["nome"] == "resgate_video_solicitacao_pendente" and h["em_uso_ate"] == "2026-11-06" for h in tt.HISTORICO)   # a v1 fica no de-para do funil
@@ -157,9 +164,17 @@ def test_recontato_por_objecao():
 def test_horario_de_disparo():
     from zoneinfo import ZoneInfo
     sp = ZoneInfo("America/Sao_Paulo")
-    assert disparos.dentro_do_horario(datetime(2026, 10, 13, 10, 0, tzinfo=sp))
-    assert not disparos.dentro_do_horario(datetime(2026, 10, 13, 18, 30, tzinfo=sp))
-    assert disparos.dentro_do_horario(datetime(2026, 10, 17, 10, 0, tzinfo=sp))      # sábado: desde 06/11/2026 a esteira roda todos os dias
+    # 07/12/2026 (clínica): rodadas das 11h e das 20h, todos os dias, cada uma aberta por 2 h
+    assert disparos.dentro_do_horario(datetime(2026, 12, 8, 11, 0, tzinfo=sp)) and disparos.dentro_do_horario(datetime(2026, 12, 8, 12, 59, tzinfo=sp))
+    assert disparos.dentro_do_horario(datetime(2026, 12, 8, 21, 30, tzinfo=sp))
+    assert not disparos.dentro_do_horario(datetime(2026, 12, 8, 10, 0, tzinfo=sp)) and not disparos.dentro_do_horario(datetime(2026, 12, 8, 13, 0, tzinfo=sp))
+    assert not disparos.dentro_do_horario(datetime(2026, 12, 8, 22, 0, tzinfo=sp))
+    assert disparos.dentro_do_horario(datetime(2026, 12, 12, 11, 30, tzinfo=sp)) and disparos.dentro_do_horario(datetime(2026, 12, 13, 20, 5, tzinfo=sp))   # sábado e domingo
+    # sem rodadas, vale a faixa de horário de antes
+    sem = dict(disparos.config.parametros()["disparos"], rodadas=[])
+    assert disparos.dentro_do_horario(datetime(2026, 10, 13, 10, 0, tzinfo=sp), sem)
+    assert not disparos.dentro_do_horario(datetime(2026, 10, 13, 18, 30, tzinfo=sp), sem)
+    assert disparos.dentro_do_horario(datetime(2026, 10, 17, 10, 0, tzinfo=sp), sem)      # sábado: desde 06/11/2026 a esteira roda todos os dias
 
 
 def test_rotinas_consulta_decidir_e_parametros():
@@ -238,6 +253,42 @@ def test_agora_nao_recebe_t2_no_dia_seguinte():
     r = disparos.decidir(l, AGORA)
     assert r and r.template == "T2r"   # 29/10/2026: o T2 da esteira (vídeo) é só para quem não respondeu
 
+
+
+def test_rodada_nao_envia_com_a_base_desatualizada(monkeypatch):
+    """07/12/2026: a carga da base falhou (ou é de outra origem) → a rodada não envia nada, em vez de seguir com a base antiga."""
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+    agora = datetime.now(timezone.utc)
+    def db_com(doc):
+        return SimpleNamespace(collection=lambda c: SimpleNamespace(document=lambda i: SimpleNamespace(get=lambda: SimpleNamespace(to_dict=lambda: doc))))
+    assert base_leads.base_em_dia(26, db_com({"em": agora - timedelta(hours=2), "origem": "segmentacao"}))
+    assert not base_leads.base_em_dia(26, db_com({"em": agora - timedelta(hours=30), "origem": "segmentacao"}))   # velha
+    assert not base_leads.base_em_dia(26, db_com({"em": agora - timedelta(hours=2), "origem": "funil"}))          # base da regra antiga
+    assert not base_leads.base_em_dia(26, db_com(None))
+    db = MagicMock()
+    db.collection.return_value.document.return_value.get.return_value.to_dict.return_value = {"ativo": True, "limite_por_execucao": 100, "limite_diario": 100}
+    monkeypatch.setattr(disparos.firestore, "Client", lambda project=None: db)
+    monkeypatch.setattr(disparos, "dentro_do_horario", lambda agora=None, d=None: True)
+    monkeypatch.setattr(base_leads, "carregar_se_velha", lambda minutos=90, dry_run=False: (_ for _ in ()).throw(RuntimeError("BigQuery fora")))
+    monkeypatch.setattr(base_leads, "base_em_dia", lambda horas=26, db=None, agora=None: False)
+    travou = []
+    monkeypatch.setattr(disparos, "_travar", lambda db_, agora_: travou.append(1) or True)
+    r = disparos.rodar()
+    assert "base de leads desatualizada" in r["ignorado"] and r["enviados"] == 0 and not travou and "BigQuery fora" in r["base_recarregada"]["erro"]
+
+
+def test_retorno_combinado_sai_pelo_numero_da_conversa(monkeypatch):
+    """07/12/2026: o lead combinou o retorno numa conversa; o template sai pelo número dela (antigo ou oficial), não pelo da esteira."""
+    from types import SimpleNamespace
+    from celeste.jobs import retornos
+    convs = {"c-antigo": {"contato": "5511999990000"}, "c-oficial": {"contato": "5511999990000", "canal": "mktzap"}}
+    db = SimpleNamespace(collection=lambda col: SimpleNamespace(document=lambda i: SimpleNamespace(get=lambda: SimpleNamespace(to_dict=lambda: convs.get(i)))))
+    pedidos = []
+    monkeypatch.setattr(retornos.canal, "para_envio", lambda nome, conv=None: pedidos.append((nome, conv)) or nome)
+    assert retornos.canal_do_lead(db, {"conversa_id": "c-antigo"}, "mktzap") == "meta"
+    assert retornos.canal_do_lead(db, {"conversa_id": "c-oficial"}, "meta") == "mktzap" and pedidos[-1][1]["canal"] == "mktzap"
+    assert retornos.canal_do_lead(db, {}, "mktzap") == "mktzap" and pedidos[-1][1] is None      # sem conversa: canal da esteira
 
 
 def test_dt_hora_sem_fuso_e_sao_paulo():
@@ -380,7 +431,9 @@ def test_disparos_trava_uma_rodada_por_vez(monkeypatch):
     db = MagicMock()
     db.collection.return_value.document.return_value.get.return_value.to_dict.return_value = {"ativo": True, "limite_por_execucao": 100, "limite_diario": 100}
     monkeypatch.setattr(disparos.firestore, "Client", lambda project=None: db)
-    monkeypatch.setattr(disparos, "dentro_do_horario", lambda agora=None: True)
+    monkeypatch.setattr(disparos, "dentro_do_horario", lambda agora=None, d=None: True)
+    monkeypatch.setattr(base_leads, "carregar_se_velha", lambda minutos=90, dry_run=False: None)   # a rodada recarrega a base; aqui não
+    monkeypatch.setattr(base_leads, "base_em_dia", lambda horas=26, db=None, agora=None: True)
     monkeypatch.setattr(disparos, "_travar", lambda db_, agora_: False)
     destravou = []
     monkeypatch.setattr(disparos, "_destravar", lambda db_: destravou.append(1))

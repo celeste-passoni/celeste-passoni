@@ -41,6 +41,12 @@ def vencidos(leads: list[tuple[str, dict]], agora: datetime) -> list[tuple[str, 
     return sorted(saida, key=lambda x: disparos._dt_retorno(x[1]["proximo_recontato_em"]))
 
 
+def canal_do_lead(db, lead: dict, canal_esteira: Optional[str]):
+    """Canal de envio do retorno: o da conversa do lead; sem conversa, o da esteira."""
+    conv = (db.collection("conversas").document(lead["conversa_id"]).get().to_dict() or None) if lead.get("conversa_id") else None
+    return canal.para_envio((conv.get("canal") or "meta") if conv else canal_esteira, conv)
+
+
 def rodar(dry_run: bool = False, limite: Optional[int] = None) -> dict:
     p = config.parametros()
     d = dict(p["disparos"])
@@ -57,7 +63,8 @@ def rodar(dry_run: bool = False, limite: Optional[int] = None) -> dict:
     if not fila:
         return resumo
     nome_tpl = d["templates"]["TR"]
-    mt = None if dry_run else canal.para_envio(d.get("canal"))   # 25/11/2026: mesmo canal da esteira
+    # 07/12/2026: o retorno combinado sai pelo número em que a conversa está (o lead combinou naquela conversa);
+    # sem conversa, pelo canal da esteira (`disparos.canal`)
     for lead_id, lead in fila:
         dec = disparos.Decisao("TR", "retorno combinado na hora pedida", int(lead.get("passo") or 0), int(lead.get("ciclos") or 1))
         resumo["detalhe"].append({"lead": lead_id[-4:].rjust(len(lead_id), "*"), "combinado": str(lead.get("proximo_recontato_em"))})
@@ -65,6 +72,7 @@ def rodar(dry_run: bool = False, limite: Optional[int] = None) -> dict:
             resumo["enviados"] += 1
             continue
         try:
+            mt = canal_do_lead(db, lead, d.get("canal"))
             wamid = mt.enviar_template(lead["celular"], nome_tpl, templates_texto.parametros("TR", nomes.nome_para_chamar(lead)))
         except Exception as e:   # noqa: BLE001
             resumo["erros"] += 1
