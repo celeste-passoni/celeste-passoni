@@ -589,7 +589,7 @@ disparos:
   priorizar: "mais_recentes"            # mais_recentes | mais_antigos
   # Os MESMOS templates que a clínica usa hoje no MarketZap (decisão de 09/10/2026); textos em src/celeste/jobs/templates_texto.py
   templates:                            # nome na Meta (idioma pt_BR); {{1}} = primeiro nome
-    T1: celeste_1_atendimento_em_aberto   # 07/12/2026 (clínica): "Aqui é a Celeste… o seu atendimento ficou em aberto… Posso dar continuidade por aqui?", botões Sim, pode continuar · Não tenho interesse (UTILITY, número oficial, Meta id 2681861208947626). Até 07/12: resgate_queda_3cm_v2 (número antigo, imagem da Dra.)
+    T1: celeste_1_atendimento_em_aberto   # 07/12/2026 (clínica): "Aqui é a Celeste… o seu atendimento ficou em aberto… Posso dar continuidade por aqui?", botões Sim, pode continuar · Não tenho interesse (número oficial, Meta id 2681861208947626; cadastrado como UTILITY, aprovado pela Meta como MARKETING em 07/12/2026). Até 07/12: resgate_queda_3cm_v2 (número antigo, imagem da Dra.)
     T2: celeste_2_video_dra_luciana       # 07/12/2026 (clínica): diferenciais da clínica + "a Dra. gravou um vídeo curto… Quer receber?", botões Quero ver o vídeo · Não tenho interesse (MARKETING, Meta id 1718116919868495). Só para quem não respondeu o T1. Até 07/12: resgate_video_solicitacao_pendente_v3
     T2r: resgate_solicitacao_segue_pendente  # o T2 de 13/10 ("sua solicitação segue pendente"); desde 29/10 só no recontato de "Irá nos retornar" e "Agora não"
     T3: resgate_solicitacao_ainda_pendente   # "ainda está pendente" (UTILITY, aprovado pela clínica em 14/10)

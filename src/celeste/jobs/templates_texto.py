@@ -14,7 +14,7 @@ Volumes e resposta em até 3 dias, medidos nos 2 meses (atendente de referência
   T4 (antigo) demonstrou interesse      2.090 envios ·  5%   → substituído em 14/10/2026 por resgate_solicitacao_encerramento (UTILITY)
 
 07/12/2026 (clínica): a esteira passou para o número oficial da clínica (MarketZap, WABA 1470345631783377) com três templates
-novos, todos com o prefixo `celeste_` e o número da ordem: T1 = celeste_1 (primeiro contato, UTILITY), T2 = celeste_2 (diferenciais
+novos, todos com o prefixo `celeste_` e o número da ordem: T1 = celeste_1 (primeiro contato), T2 = celeste_2 (diferenciais
 + vídeo da Dra. Luciana, MARKETING) e T4 = celeste_3 (encerramento). Os de antes estão em HISTORICO. Os demais (T2r, TL, TR e os
 de consulta) têm o mesmo texto nos dois números: aqui fica o nome do número antigo e o de-para para o oficial está em
 `mktzap.templates` do YAML (celeste_4 … celeste_11).
@@ -25,7 +25,8 @@ RODAPE = "Se preferir não receber mais mensagens, responda SAIR."   # rodapé d
 
 TEMPLATES: dict[str, dict] = {
     "T1": {   # 07/12/2026 (clínica): primeiro contato no número oficial, 24 h depois de o lead entrar sem agendar. Sem imagem e SEM
-              # variável de data ("há alguns dias" é texto fixo, escolha da clínica). Cadastrado como UTILITY (Meta id 2681861208947626)
+              # variável de data ("há alguns dias" é texto fixo, escolha da clínica). Cadastrado como UTILITY e aprovado pela Meta como
+              # MARKETING (conferido em 07/12/2026; Meta id 2681861208947626)
         "nome": "celeste_1_atendimento_em_aberto",
         "corpo": ("Olá, {1}! Aqui é a Celeste, da Passoni Clinic. Recebemos o seu contato há alguns dias e o seu atendimento ficou em aberto, "
                   "sem o agendamento concluído. Posso dar continuidade por aqui?"),
@@ -91,7 +92,7 @@ ETAPAS = {   # código → (rótulo da etapa no funil, ordem). TR e T2r ficam fo
 }
 
 METADADOS: dict[str, dict] = {   # templates EM USO (mesmas chaves de TEMPLATES)
-    "T1": {"versao": 4, "categoria": "UTILITY", "em_uso_desde": "2026-12-08",   # número oficial (MarketZap)
+    "T1": {"versao": 4, "categoria": "MARKETING", "em_uso_desde": "2026-12-08",   # número oficial (MarketZap); cadastrado como UTILITY, aprovado como MARKETING (07/12/2026)
            "com_interesse": ["Sim, pode continuar"], "sem_interesse": ["Não tenho interesse"]},
     "T2": {"versao": 5, "categoria": "MARKETING", "em_uso_desde": "2026-12-08",
            "com_interesse": ["Quero ver o vídeo"], "sem_interesse": ["Não tenho interesse"]},
