@@ -476,3 +476,47 @@ def test_ensaio_da_passagem_so_para_o_numero_de_teste_e_sem_gravar_em_leads(monk
     conv = db.store["conversas"][feito["conversa_id"]]
     assert feito["acao"] == "contexto" and continuadas == [feito["conversa_id"]] and conv["teste"] is True and conv["assumida_da_recepcao"] is True
     assert "leads" not in db.store and not cz.templates_enviados                            # ensaio: nada em leads, sem template
+
+
+# ----------------------------------------------------------------- base só com quem está na regra; prioridade da fila (07/12/2026)
+def test_quem_saiu_da_regra_sai_da_base_mesmo_estando_na_esteira(monkeypatch):
+    """07/12/2026 (clínica): a base é só de 24 h a 4 meses. Lead que já tinha recebido template e passou dos 4 meses sai da base;
+    a única exceção é o retorno combinado com data (promessa feita ao lead)."""
+    from types import SimpleNamespace
+    linha = lambda cel: {"contato": cel[2:], "data": datetime(2026, 7, 10, 12, 0), "nome": "Fulana", "info_extra": None, "status": None,
+                         "data_atualizacao": None, "cpf": None, "data_execucao": None}
+    existentes = {
+        "5511999990001": {"passo": 2, "elegivel": True, "status_ia": "Template enviado (2°)"},             # passou dos 4 meses: sai
+        "5511999990002": {"passo": 1, "elegivel": True, "status_ia": "Vamos retornar na data solicitada"},  # retorno combinado: fica
+        "5511999990003": {"passo": 0, "elegivel": True, "status_ia": "Não contatado"},                      # continua na regra
+    }
+    class BQ:
+        def query(self, sql):
+            if "vw_leads_perdidos_segmentacao" in sql:
+                linhas = [dict(linha("5511999990003"), data=datetime(2026, 11, 20, 9, 0))]
+            elif "sistemaweb_perdidos" in sql and "gold.leads" not in sql:
+                linhas = []
+            else:   # filtros sem a janela: os dois que já estão na esteira
+                linhas = [linha("5511999990001"), linha("5511999990002")]
+            return SimpleNamespace(result=lambda: linhas)
+    docs = [SimpleNamespace(id=k, to_dict=lambda v=v: v) for k, v in existentes.items()]
+    db = SimpleNamespace(collection=lambda nome: SimpleNamespace(select=lambda campos: SimpleNamespace(stream=lambda: docs)),
+                         batch=lambda: None)
+    monkeypatch.setattr(base_leads.bigquery, "Client", lambda project=None: BQ())
+    monkeypatch.setattr(base_leads.firestore, "Client", lambda project=None: db)
+    monkeypatch.setattr(base_leads, "sql_excluidos_pela_clinica", lambda p: "SELECT contato FROM gold.sistemaweb_perdidos")
+    r = base_leads.carregar(dry_run=True)
+    assert r["na_janela"] == 1 and r["mantidos_em_esteira"] == 1 and r["elegiveis"] == 2
+    assert r["sairam_da_base"] == 1 and r["sairam_fora_da_regra"] == 1
+
+
+def test_fila_comeca_pelos_mais_antigos_que_a_celeste_nunca_abordou():
+    """07/12/2026 (clínica): prioridade = nunca abordados primeiro; os já abordados entram depois (não ficam de fora)."""
+    from types import SimpleNamespace
+    d = config.parametros()["disparos"]
+    assert d["priorizar"] == "mais_antigos" and d["nunca_abordados_primeiro"] is True
+    doc = lambda nome, passo: SimpleNamespace(id=nome, to_dict=lambda: {"passo": passo})
+    # a consulta já vem do mais antigo para o mais novo
+    fila = [doc("ago-abordado", 3), doc("set-novo", 0), doc("set-abordado", 1), doc("out-novo", None), doc("nov-novo", 0)]
+    assert [x.id for x in disparos.ordenar_fila(fila, d)] == ["set-novo", "out-novo", "nov-novo", "ago-abordado", "set-abordado"]
+    assert [x.id for x in disparos.ordenar_fila(fila, dict(d, nunca_abordados_primeiro=False))] == [x.id for x in fila]

@@ -66,6 +66,16 @@ def finais_da_rodada(agora: Optional[datetime] = None, d: Optional[dict] = None)
     return {int(x) for x in finais} if finais is not None else None
 
 
+def ordenar_fila(docs: list, d: Optional[dict] = None) -> list:
+    """Prioridade da fila (07/12/2026, clínica): com `disparos.nunca_abordados_primeiro`, vêm antes os leads que a Celeste nunca
+    abordou (passo 0) e depois os que já receberam template dela. É só prioridade: os já abordados também entram, quando chega a
+    vez. Dentro de cada grupo vale a ordem da consulta (`disparos.priorizar`: mais antigos ou mais recentes pela criação do lead)."""
+    d = d or config.parametros()["disparos"]
+    if not d.get("nunca_abordados_primeiro"):
+        return list(docs)
+    return sorted(docs, key=lambda doc: int((doc.to_dict() or {}).get("passo") or 0) > 0)   # ordenação estável
+
+
 def no_estoque(lead: dict, agora: Optional[datetime] = None, d: Optional[dict] = None) -> bool:
     """O lead já tinha completado 24 h quando a primeira rodada do dia começou? Só esses (o estoque) entram na divisão por final;
     quem completa as 24 h ao longo do dia vai na rodada seguinte, qualquer que seja o final do celular."""
@@ -376,7 +386,7 @@ def _rodar_travado(db, d: dict, resumo: dict, agora: datetime, dry_run: bool, li
 
     # 07/11/2026: materializa a consulta ANTES do laço. Com o stream aberto durante os envios (4-12 s cada), o gRPC do Firestore
     # estourava o prazo (~5 min, '504 Deadline Exceeded') e a rodada morria no 34º envio com HTTP 500.
-    docs = list(consulta.stream())
+    docs = ordenar_fila(list(consulta.stream()), d)
     for doc in docs:
         if resumo["enviados"] >= cota:
             break

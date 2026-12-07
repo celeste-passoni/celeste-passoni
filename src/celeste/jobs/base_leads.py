@@ -23,6 +23,9 @@ from celeste.comum import config, nomes
 log = logging.getLogger(__name__)
 
 
+STATUS_RETORNO_COMBINADO = "Vamos retornar na data solicitada"   # o job de retornos só envia para lead elegível
+
+
 def normalizar_celular(bruto: str | None) -> str | None:
     d = re.sub(r"\D", "", bruto or "").lstrip("0")
     if d.startswith("55") and len(d) == 13:
@@ -162,11 +165,18 @@ def carregar(dry_run: bool = False) -> dict:
     # (B) quem já está na esteira continua válido se ainda passa nos filtros sem a janela
     em_esteira = {cid for cid, d in existentes.items() if int(d.get("passo") or 0) > 0 and d.get("elegivel")}
     ainda_validos: dict[str, dict] = {}
+    fora_da_regra: set[str] = set()
     if em_esteira:
         for r in bq.query(sql_base(p, com_janela=False)).result():
             cel = normalizar_celular(r["contato"])
             # 07/12/2026: quem está na esteira mas é de final 4 a 9 passou a ser das atendentes: sai da base da Celeste
             if cel in em_esteira and cel not in na_janela and (origem != "segmentacao" or no_escopo(cel, p)):
+                # 07/12/2026 (clínica): com a segmentação, a base da Celeste é SÓ quem está na regra (24 h corridas a 4 meses).
+                # Quem já estava na esteira e saiu da regra (passou dos 4 meses) sai da base, mesmo sem ter respondido.
+                # Única exceção: retorno combinado com data, que é promessa feita ao lead; fica até o retorno acontecer.
+                if origem == "segmentacao" and (existentes[cel].get("status_ia") != STATUS_RETORNO_COMBINADO):
+                    fora_da_regra.add(cel)
+                    continue
                 ainda_validos[cel] = dict(r)
 
     # (C) 'Não quer' da clínica sai da base, mesmo quem já está na esteira
@@ -214,6 +224,8 @@ def carregar(dry_run: bool = False) -> dict:
                 saida["motivo_saida"] = "Não quer (status da clínica)"
             elif origem == "segmentacao" and not no_escopo(cid, p):
                 saida["motivo_saida"] = "Fora do escopo da Celeste (final do celular é das atendentes)"
+            elif cid in fora_da_regra:
+                saida["motivo_saida"] = "Fora da regra de Leads Perdidos (24 h a 4 meses)"
             lote.set(db.collection("leads").document(cid), saida, merge=True)
             n += 1
             if n >= 400:
@@ -222,7 +234,7 @@ def carregar(dry_run: bool = False) -> dict:
             lote.commit()
     resumo = {"na_janela": len(na_janela), "mantidos_em_esteira": len(ainda_validos), "elegiveis": len(validos),
               "novos": novos, "atualizados": atualizados, "invalidos_ou_duplicados": invalidos,
-              "sairam_da_base": len(sairam), "excluidos_nao_quer_clinica": len(excluidos_clinica), "origem": origem, "dry_run": dry_run}
+              "sairam_da_base": len(sairam), "sairam_fora_da_regra": len(fora_da_regra & set(sairam)), "excluidos_nao_quer_clinica": len(excluidos_clinica), "origem": origem, "dry_run": dry_run}
     if not dry_run:   # 07/12/2026: a rodada de disparos só envia com uma carga recente DESTA origem (base_em_dia)
         db.collection("config").document("base_carga").set({"em": agora, "origem": origem, "resumo": {k: v for k, v in resumo.items() if isinstance(v, (int, str, bool))}})
     log.info("carga da base: %s", resumo)
