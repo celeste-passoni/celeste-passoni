@@ -108,7 +108,9 @@ FERRAMENTAS: list[dict] = [
      "strict": True, "input_schema": {"type": "object", "properties": {"nome": {"type": "string", "description": "primeiro nome, como o lead quer ser chamado"}},
                                       "required": ["nome"], "additionalProperties": False}},
     {"name": "registrar_indicacao", "description": "Anota o contato de OUTRA pessoa que vai chamar a clínica sozinha (08/12/2026): o lead disse que vai passar o seu contato para a filha, o marido, a mãe etc. agendar, e te passou o nome e o WhatsApp dela. Quando essa pessoa escrever, a conversa dela cai direto com você, com este resumo. Chame UMA vez, assim que o lead passar o número. Você NUNCA escreve primeiro para esse número.",
-     "strict": True, "input_schema": {"type": "object", "properties": {
+     # 08/12/2026: SEM strict. Com esta ferramenta strict, a gramática das ferramentas passou do limite da API ("compiled grammar is
+     # too large") e toda resposta da Celeste deu erro 400 por 13 minutos (revisão 00180). Teste: test_no_maximo_..._strict
+     "input_schema": {"type": "object", "properties": {
          "nome": {"type": "string", "description": "nome da pessoa indicada, como o lead disse"},
          "whatsapp": {"type": "string", "description": "WhatsApp dela com DDD, como o lead passou"},
          "relacao": {"type": "string", "description": "quem ela é para o lead: filha, filho, marido, esposa, mãe, amiga..."},

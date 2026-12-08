@@ -142,7 +142,7 @@ def test_prompt_trata_reclamacao_de_excesso_de_mensagens_como_opt_out():
 
 def test_schemas_estritos():
     for f in ferramentas_ia.FERRAMENTAS:
-        assert f["strict"] is True
+        assert f.get("strict") is True or f["name"] in SEM_STRICT   # 08/12/2026: limite de gramática da API (ver teste abaixo)
         assert f["input_schema"]["additionalProperties"] is False
         assert set(f["input_schema"]["required"]) == set(f["input_schema"]["properties"])
 
@@ -1588,3 +1588,14 @@ def test_base_diz_que_a_clinica_faz_reglow():
     assert "é necessário realizar uma consulta médica" in linha and "sem consultar a equipe" in linha
     from celeste.orquestrador import portao
     assert portao._GATILHOS.search("Sim, fazemos o Reglow aqui na clínica.")
+
+
+SEM_STRICT = {"registrar_indicacao"}
+
+
+def test_numero_de_ferramentas_strict_nao_cresce_sem_teste_na_api():
+    """08/12/2026: a 18ª ferramenta strict (registrar_indicacao) estourou o limite de gramática da API ("compiled grammar is too
+    large") e toda resposta deu erro 400 até o rollback. Ferramenta nova entra sem strict, salvo se testada contra a API antes."""
+    strict = [f["name"] for f in ferramentas_ia.FERRAMENTAS if f.get("strict")]
+    assert "registrar_indicacao" not in strict
+    assert len(strict) <= 17, strict
