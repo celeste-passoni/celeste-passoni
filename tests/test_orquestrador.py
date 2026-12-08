@@ -1578,3 +1578,13 @@ def test_video_do_tomatinho_vai_com_a_frase_que_liga_a_consulta():
     assert 'Quer ver um vídeo curto da Dra. Luciana mostrando como tratamos o folículo?" (`tratamento_foliculo`)' in p
     assert frase in p and frase in k and "o sistema entrega o vídeo entre eles" in p
     assert "Não existe vídeo" not in p and "Não existe vídeo" not in k and "| tratamento_foliculo |" in k
+
+
+def test_base_diz_que_a_clinica_faz_reglow():
+    """08/12/2026 (clínica): a Celeste respondia "vou confirmar com a equipe" quando perguntavam do Reglow. A clínica faz."""
+    kb = (config.RAIZ / "knowledge" / "01-base-conhecimento-clinica.md").read_text(encoding="utf-8")
+    assert "Reglow: a clínica realiza" in kb and "material biológico do próprio paciente" in kb
+    linha = next(l for l in kb.splitlines() if l.startswith("| Vocês fazem Reglow?"))
+    assert "é necessário realizar uma consulta médica" in linha and "sem consultar a equipe" in linha
+    from celeste.orquestrador import portao
+    assert portao._GATILHOS.search("Sim, fazemos o Reglow aqui na clínica.")

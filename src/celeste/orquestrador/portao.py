@@ -26,7 +26,7 @@ _GATILHOS = re.compile(
     r"\b(segunda|ter[çc]a|quarta|quinta|sexta|s[áa]bado|domingo|feriado)\b|"
     r"\b(desconto|promo[çc][ãa]o|encaixe|online|on-line|parcel\w*|conv[êe]nio|reembolso|garant\w*|cura\b|curar|"
     r"diagn[óo]stico|receita|medica[çc][ãa]o|rem[ée]dio|minoxidil|finasterida|dose|mg\b|alopecia|efl[úu]vio|areata|"
-    r"transplante|bi[óo]psia|exame|laser|mmp|prp|intradermo|fotona|cancel\w*|desmarc\w*|remarc\w*|confirmad\w*|"
+    r"transplante|bi[óo]psia|exame|laser|mmp|prp|reglow|intradermo|fotona|cancel\w*|desmarc\w*|remarc\w*|confirmad\w*|"
     r"agendad\w*|marcad\w*|unidade|filial)\b)", re.I)
 
 CHECKLIST = """Você é o revisor interno da Celeste, concierge virtual da Passoni Clinic (clínica de tricologia em São Paulo).
