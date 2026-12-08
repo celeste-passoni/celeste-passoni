@@ -564,3 +564,19 @@ def test_lembrete_template_volta_se_o_lead_respondeu_depois_e_cancelada_pela_cli
     assert not lembretes.elegivel(dict(txt, cancelada_pela_clinica=None), agora)[0]
     enviado = dict(canc, lembrete_template_em=agora - _td(days=6), ultima_msg_lead_em=agora - _td(days=8))
     assert lembretes.deve_encerrar(enviado, agora, cfg)
+
+
+def test_achou_caro_fica_fora_dos_lembretes_e_so_e_chamado_depois_de_30_dias():
+    """08/12/2026 (clínica): lead recusou pelo valor, a Celeste se despediu e mesmo assim saíram os dois lembretes do dia."""
+    from celeste.comum import config
+    from celeste.jobs import lembretes
+    assert "Achou caro" in lembretes.STATUS_FINAIS
+    ok, motivo = lembretes.elegivel({"frente": "leads_perdidos", "aberta": True, "status": "Achou caro"}, None)
+    assert not ok and "Achou caro" in motivo
+    ok, _ = lembretes.elegivel_template({"frente": "leads_perdidos", "aberta": True, "status": "Achou caro"}, AGORA)
+    assert not ok                                                    # nem o lembrete por template dos dias seguintes
+    assert config.parametros()["leads_perdidos"]["recontato_por_status_ia"]["Achou caro"] == 30
+    cedo = _lead(status_ia="Achou caro", passo=1, ultimo_template_em=AGORA - timedelta(days=30), ultima_msg_lead_em=AGORA - timedelta(days=29))
+    assert disparos.decidir(cedo, AGORA) is None                     # 29 dias depois da última mensagem do lead: ainda não
+    depois = _lead(status_ia="Achou caro", passo=1, ultimo_template_em=AGORA - timedelta(days=32), ultima_msg_lead_em=AGORA - timedelta(days=31))
+    assert disparos.decidir(depois, AGORA).template == "T1"

@@ -25,7 +25,8 @@ log = logging.getLogger(__name__)
 FUSO = ZoneInfo(config.FUSO)
 STATUS_FINAIS = {"Agendado", "Encaminhado à recepção", "Não quer (opt-out)", "Orientado à recepção", "Encerrada (reiniciada)",
                  "Irá nos retornar", "Vamos retornar na data solicitada", "Agora não", "Não é lead", "Sem resposta (conversa)",
-                 "Está em outra clínica"}   # 16/11/2026 (clínica): quem já trata em outro lugar ou já fez o tratamento recebeu "Aguardo seu retorno!" depois da despedida   # 07/11/2026: fornecedora recebeu "Aguardo seu retorno"   # quem disse que volta não leva cutucada no mesmo dia (padrão das atendentes)
+                 "Está em outra clínica",
+                 "Achou caro"}   # 08/12/2026 (clínica): quem recusou pelo valor recebeu "Aguardo seu retorno!" e "Lary?" depois da despedida; fica fora dos lembretes e só volta a ser chamado depois de 30 dias (leads_perdidos.recontato_por_status_ia)     # 16/11/2026 (clínica): quem já trata em outro lugar ou já fez o tratamento recebeu "Aguardo seu retorno!" depois da despedida   # 07/11/2026: fornecedora recebeu "Aguardo seu retorno"   # quem disse que volta não leva cutucada no mesmo dia (padrão das atendentes)
 
 
 def _cfg() -> dict:
