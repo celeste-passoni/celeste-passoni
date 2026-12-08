@@ -66,6 +66,18 @@ def finais_da_rodada(agora: Optional[datetime] = None, d: Optional[dict] = None)
     return {int(x) for x in finais} if finais is not None else None
 
 
+def limite_do_dia(d: dict, agora: Optional[datetime] = None) -> int:
+    """Teto de envios do dia NESTA rodada. 08/12/2026 (clínica): metade do estoque hoje, dividida entre a rodada das 11h e a das
+    20h. `disparos.limite_acumulado_por_rodada` = {data: {hora da rodada: teto acumulado do dia}}; a rodada para quando o total do
+    dia chega ao teto dela. Sem a data (ou fora de rodada) vale só o `limite_diario`."""
+    agora = agora or datetime.now(FUSO)
+    teto = int(d["limite_diario"])
+    do_dia = (d.get("limite_acumulado_por_rodada") or {}).get(agora.strftime("%Y-%m-%d")) or {}
+    rodada = rodada_atual(agora, d)
+    da_rodada = do_dia.get(rodada, do_dia.get(str(rodada))) if rodada is not None else None
+    return min(teto, int(da_rodada)) if da_rodada is not None else teto
+
+
 def recem_perdido(lead: dict, agora: Optional[datetime] = None, d: Optional[dict] = None) -> bool:
     """08/12/2026 (clínica): o lead completou as 24 h de ontem (0h) para cá? Com `disparos.recem_perdidos_primeiro_dias` = 1,
     quem virou perdido ontem ou hoje vai na frente do estoque e não entra na divisão por final. Sem o parâmetro: ninguém."""
@@ -370,7 +382,7 @@ def _rodar_travado(db, d: dict, resumo: dict, agora: datetime, dry_run: bool, li
     if sem_limite_diario and limite is not None:
         cota = limite
     else:
-        cota = min(int(d["limite_por_execucao"]), int(d["limite_diario"]) - ja_hoje)
+        cota = min(int(d["limite_por_execucao"]), limite_do_dia(d) - ja_hoje)
         if limite is not None:
             cota = min(cota, limite)
     if apenas:

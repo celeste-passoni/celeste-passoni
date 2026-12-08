@@ -558,3 +558,15 @@ def test_busca_do_atendimento_antigo_informa_o_periodo():
     mz._req = lambda metodo, caminho, **kw: vistos.append(kw["params"]) or []
     mz.atendimentos(protocolo="4017-1", criados_desde=criado)
     assert vistos == [{"createdFrom": iso(criado), "protocol": "4017-1"}]
+
+
+def test_teto_acumulado_por_rodada_divide_o_dia_entre_11h_e_20h():
+    """08/12/2026 (clínica): metade do estoque hoje, metade dela às 11h e a outra às 20h."""
+    d = dict(config.parametros()["disparos"], limite_diario=822, rodadas=[11, 20], rodada_duracao_horas=2,
+             limite_acumulado_por_rodada={"2026-12-08": {"11": 411, "20": 822}})
+    em = lambda dia, h: datetime(2026, 12, dia, h, 30, tzinfo=disparos.FUSO)
+    assert disparos.limite_do_dia(d, em(8, 11)) == 411 and disparos.limite_do_dia(d, em(8, 12)) == 411
+    assert disparos.limite_do_dia(d, em(8, 20)) == 822
+    assert disparos.limite_do_dia(d, em(9, 11)) == 822                                      # outro dia: só o limite diário
+    assert disparos.limite_do_dia(dict(d, limite_diario=300), em(8, 20)) == 300             # o limite diário continua mandando
+    assert disparos.limite_do_dia({k: v for k, v in d.items() if k != "limite_acumulado_por_rodada"}, em(8, 11)) == 822
