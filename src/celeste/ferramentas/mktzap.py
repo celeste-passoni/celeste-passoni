@@ -106,8 +106,10 @@ class MktZap:
         return [t for t in self._lista(self._req("POST", f"/company/{self.empresa}/history/post-hsm-template")) if not t.get("deleted_at")]
 
     def atendimentos(self, contact_id: Optional[str] = None, atualizados_desde: Optional[datetime] = None,
-                     protocolo: Optional[str] = None, paginas: int = 5) -> list[dict]:
+                     protocolo: Optional[str] = None, paginas: int = 5, criados_desde: Optional[datetime] = None) -> list[dict]:
         params: dict[str, Any] = {}
+        if criados_desde:   # 08/12/2026: a busca por protocolo só olha os últimos 30 dias; atendimento mais antigo exige createdFrom
+            params["createdFrom"] = iso(criados_desde)
         if contact_id:
             params["contact_id"] = contact_id
         if atualizados_desde:

@@ -541,3 +541,20 @@ def test_quem_virou_perdido_de_ontem_para_ca_vai_na_frente_do_estoque():
     sem = {k: v for k, v in d.items() if k != "recem_perdidos_primeiro_dias"}
     assert not disparos.recem_perdido({"lead_created_at": criado(1207)}, agora, sem)
     assert [x.id for x in disparos.ordenar_fila(fila, sem, agora)] == ["set-novo", "05dez", "06dez", "07dez", "set-abordado"]
+
+
+def test_busca_do_atendimento_antigo_informa_o_periodo():
+    """08/12/2026: por protocolo, o MarketZap só devolve atendimento dos últimos 30 dias; mais antigo exige createdFrom
+    (HTTP 400 DateRangeRequired derrubou a passagem de 583 leads do estoque na rodada das 11h20)."""
+    criado = datetime(2026, 9, 6, 15, 0, tzinfo=timezone.utc)
+    pedidos = []
+    class MZ:
+        def atendimentos(self, protocolo=None, criados_desde=None, **k):
+            pedidos.append((protocolo, criados_desde)); return []
+    passagem.ler_estado(MZ(), {"mktzap_protocolo": "4017-1", "mktzap_history_id": 1, "lead_created_at": criado})
+    assert pedidos == [("4017-1", criado - timedelta(days=2))]
+    from celeste.ferramentas.mktzap import MktZap, iso
+    mz = MktZap.__new__(MktZap); mz.empresa = 4017; vistos = []
+    mz._req = lambda metodo, caminho, **kw: vistos.append(kw["params"]) or []
+    mz.atendimentos(protocolo="4017-1", criados_desde=criado)
+    assert vistos == [{"createdFrom": iso(criado), "protocol": "4017-1"}]

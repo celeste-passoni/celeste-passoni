@@ -133,7 +133,11 @@ def ler_estado(mz, lead: dict, dias_de_conversa: int = 45) -> Estado:
     protocolo, history_id = lead.get("mktzap_protocolo"), lead.get("mktzap_history_id")
     if not protocolo:
         return Estado()
-    lista = mz.atendimentos(protocolo=str(protocolo))
+    # 08/12/2026: sem período, o MarketZap só acha atendimento dos últimos 30 dias (HTTP 400 DateRangeRequired): na rodada das 11h20
+    # a passagem falhou para 583 leads do estoque. O atendimento da base nasce junto com o lead; a busca parte de 2 dias antes
+    criado = lead.get("lead_created_at")
+    desde_criacao = (criado if isinstance(criado, datetime) else datetime.now(timezone.utc) - timedelta(days=135)) - timedelta(days=2)
+    lista = mz.atendimentos(protocolo=str(protocolo), criados_desde=desde_criacao)
     h = next((a for a in lista if history_id and a.get("id") == history_id), lista[0] if lista else None)
     if h is None:
         return Estado()
