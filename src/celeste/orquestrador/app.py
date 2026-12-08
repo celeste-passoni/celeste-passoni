@@ -279,6 +279,8 @@ def responder(p: Pedido):
         fim.update({"sem_resposta_em": datetime.now(timezone.utc), "sem_resposta_motivo": "o modelo escolheu não responder"})
     ref.set(fim, merge=True)
     _espelhar_lead(conv)
+    if ctx.encerrar and conv.get("opt_out") and conv.get("status") == "Não quer (opt-out)":
+        _finalizar_no_mktzap(ref, conv, mt)   # 08/12/2026: a Celeste registrou o "não quero" (registrar_opt_out) nesta resposta
     return {"ok": True, "enviado": enviados, "modelo": res.modelo, "custo_usd": round(res.custo_usd, 5)}
 
 
@@ -647,6 +649,7 @@ def _responder_sair(ref, conv: dict, mt: meta.Meta, acao: str = "sair") -> dict:
               "ultima": {"texto": texto[:160], "direcao": "celeste", "tipo": "text", "em": agora}, "ultima_msg_celeste_em": firestore.SERVER_TIMESTAMP}
     conv.update(campos); ref.set(campos, merge=True)
     _espelhar_lead(conv)
+    _finalizar_no_mktzap(ref, conv, mt)
     return {"ok": True, "enviado": 1, "fluxo": "t1_sair"}
 
 
@@ -969,6 +972,30 @@ def _passar_para_equipe_mktzap(ref, conv: dict, mt) -> None:
     log.info("conversa %s passada para a equipe no MarketZap (setor %s)", conv.get("id"), r["setor"])
 
 
+def _finalizar_no_mktzap(ref, conv: dict, mt) -> bool:
+    """08/12/2026 (clínica): lead disse que não quer → o atendimento é finalizado no MarketZap com o motivo de `mktzap.finalizar_opt_out`
+    ("Insucesso"), para a caixinha não ficar aberta no setor da Celeste. Só depois da despedida enviada. Falha aqui não derruba a
+    resposta: fica anotada na conversa. Desligado enquanto não houver `ativo`, `status_id` e `usuario_id` (quem assina o fechamento)."""
+    f = (config.parametros().get("mktzap") or {}).get("finalizar_opt_out") or {}
+    if getattr(mt, "nome", "meta") != "mktzap" or not hasattr(mt, "finalizar"):
+        return False
+    if not f.get("ativo") or not f.get("status_id") or not f.get("usuario_id"):
+        return False
+    agora = datetime.now(timezone.utc)
+    try:
+        r = mt.finalizar(destino(conv), int(f["status_id"]), int(f["usuario_id"]))
+    except Exception as e:   # noqa: BLE001
+        log.warning("atendimento não finalizado no MarketZap (conversa %s): %s", conv.get("id"), e)
+        ref.set({"mktzap_finalizar_erro": str(e)[:160], "mktzap_finalizar_erro_em": agora}, merge=True)
+        return False
+    ref.set({"mktzap_finalizado_em": agora, "mktzap_finalizado_status_id": r["status_id"]}, merge=True)
+    ref.collection("mensagens").document(f"mktzap-finalizado-{int(agora.timestamp())}").set({
+        "direcao": "sistema", "tipo": "finalizacao", "texto": f"[atendimento {r['protocolo']} finalizado no MarketZap: lead não quer]",
+        "recebido_em": agora, "gravado_em": firestore.SERVER_TIMESTAMP})
+    log.info("conversa %s: atendimento %s finalizado no MarketZap (opt-out)", conv.get("id"), r["protocolo"])
+    return True
+
+
 def destino(conv: dict) -> str:
     """Número para onde a Celeste responde: o que a Meta usa (`wa_id`, sem o 9 em alguns DDDs) ou o da base (03/11/2026)."""
     return conv.get("wa_id") or conv["contato"]
@@ -1000,6 +1027,7 @@ def _responder_cortesia_apos_opt_out(ref, conv: dict, mt: meta.Meta, texto_lead:
     campos = {"aberta": False, "pendente_resposta": False, "ultima_msg_celeste_em": firestore.SERVER_TIMESTAMP,
               "ultima": {"texto": texto[:160], "direcao": "celeste", "tipo": "text", "em": agora}}
     conv.update(campos); ref.set(campos, merge=True)
+    _finalizar_no_mktzap(ref, conv, mt)   # o lead escreveu de novo depois de sair: o atendimento reaberto também é fechado
     return {"ok": True, "enviado": 1, "fluxo": "cortesia_apos_opt_out"}
 
 

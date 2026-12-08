@@ -168,6 +168,11 @@ class MktZap:
         """Sem operador: o atendimento segue a distribuição da empresa no setor em que estiver."""
         return self._req("POST", f"/company/{self.empresa}/history/transfer-no-operator", json={"protocol": str(protocolo)})
 
+    def finalizar_atendimento(self, protocolo: str, status_id: int, usuario_id: int) -> dict:
+        """Fecha o atendimento com um motivo de finalização (lista em GET /status) em nome de um usuário do MarketZap."""
+        return self._req("PUT", f"/company/{self.empresa}/history/finish-attendance",
+                         json={"protocol": str(protocolo), "finish_status": int(status_id), "closed_by_user": int(usuario_id)})
+
 
 def atendimento_aberto(lista: list[dict], canal_id: int, telefones: Optional[set[str]] = None) -> Optional[dict]:
     """O atendimento aberto mais recente deste canal (e destes telefones, quando informados)."""

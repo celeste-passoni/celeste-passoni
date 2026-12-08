@@ -150,6 +150,9 @@ class MZ:
     def tirar_do_automatico(self, protocolo):
         self.chamadas.append(("sem_operador", protocolo)); return {"success": True}
 
+    def finalizar_atendimento(self, protocolo, status_id, usuario_id):
+        self.chamadas.append(("finalizar", protocolo, status_id, usuario_id)); return {"success": True}
+
 
 def _canal(mz, conv=None, leitor=None):
     from celeste.ferramentas.canal import CanalMktZap
@@ -622,3 +625,62 @@ def test_template_sempre_vai_com_o_nome_do_contato(monkeypatch):
     cz.conv = {"nome": "Bia Lima"}
     cz.enviar_template("5511999990000", "resgate_queda_3cm_v2", ["Bia"])
     assert mz.nomes_hsm == ["Ana Souza", "5511999990000", "Bia Lima"]
+
+
+# ----------------------------------------------------------------- 08/12/2026: lead disse que não quer → fecha o atendimento
+def test_finish_attendance_no_formato_da_api():
+    from celeste.ferramentas.mktzap import MktZap
+    http = HTTP([_token(), ("PUT", "/history/finish-attendance", Resp(200, {"success": True}))])
+    MktZap(session=http).finalizar_atendimento("1-10", 61827, 555)
+    assert http.chamadas[-1][2]["json"] == {"protocol": "1-10", "finish_status": 61827, "closed_by_user": 555}
+
+
+def test_canal_so_finaliza_atendimento_aberto_no_setor_da_celeste_e_sem_atendente():
+    from celeste.ferramentas.mktzap import MktZapErro
+    mz = MZ([_atendimento(10)])
+    assert _canal(mz).finalizar("5511999990000", 61827, 555) == {"protocolo": "1-10", "status_id": 61827}
+    assert mz.chamadas[-1] == ("finalizar", "1-10", 61827, 555)
+    for outro in (MZ([_atendimento(10, setor=SETOR_PASSAGEM)]), MZ([_atendimento(10, operador=97804)]), MZ([_atendimento(10, fechado=True)])):
+        with pytest.raises(MktZapErro):
+            _canal(outro).finalizar("5511999990000", 61827, 555)
+        assert not any(c[0] == "finalizar" for c in outro.chamadas)
+
+
+class CanalQueFinaliza(CanalFalso):
+    def __init__(self, erro=None): super().__init__(); self.finalizou, self.erro = [], erro
+    def finalizar(self, tel, status_id, usuario_id):
+        if self.erro: raise RuntimeError(self.erro)
+        self.finalizou.append((tel, status_id, usuario_id)); return {"protocolo": "1-10", "status_id": status_id}
+
+
+def test_opt_out_finaliza_o_atendimento_com_o_motivo_da_clinica(orq, monkeypatch):
+    conv = {"contato": "5511999990000", "id": "c1", "canal": "mktzap", "opt_out": True, "status": "Não quer (opt-out)"}
+    monkeypatch.setitem(config.parametros()["mktzap"], "finalizar_opt_out", {"ativo": True, "status_id": 61827, "usuario_id": 555})
+    ref, cz = MagicMock(), CanalQueFinaliza()
+    assert orq._finalizar_no_mktzap(ref, conv, cz) is True
+    assert cz.finalizou == [("5511999990000", 61827, 555)]
+    assert ref.set.call_args[0][0]["mktzap_finalizado_status_id"] == 61827
+    # falha do MarketZap não derruba a resposta: fica anotada na conversa
+    ref2 = MagicMock()
+    assert orq._finalizar_no_mktzap(ref2, conv, CanalQueFinaliza(erro="HTTP 400")) is False
+    assert "HTTP 400" in ref2.set.call_args[0][0]["mktzap_finalizar_erro"]
+
+
+def test_opt_out_nao_finaliza_desligado_sem_usuario_nem_no_numero_antigo(orq, monkeypatch):
+    conv = {"contato": "5511999990000", "id": "c1", "canal": "mktzap", "opt_out": True}
+    for cfg_f in ({"ativo": False, "status_id": 61827, "usuario_id": 555}, {"ativo": True, "status_id": 61827, "usuario_id": None}, None):
+        monkeypatch.setitem(config.parametros()["mktzap"], "finalizar_opt_out", cfg_f)
+        cz = CanalQueFinaliza()
+        assert orq._finalizar_no_mktzap(MagicMock(), conv, cz) is False and cz.finalizou == []
+    monkeypatch.setitem(config.parametros()["mktzap"], "finalizar_opt_out", {"ativo": True, "status_id": 61827, "usuario_id": 555})
+    assert orq._finalizar_no_mktzap(MagicMock(), conv, orq.meta.Meta.__new__(orq.meta.Meta)) is False   # número antigo (Meta): não há atendimento
+
+
+def test_botao_nao_quero_despede_e_fecha_o_atendimento(orq, monkeypatch):
+    monkeypatch.setitem(config.parametros()["mktzap"], "finalizar_opt_out", {"ativo": True, "status_id": 61827, "usuario_id": 555})
+    monkeypatch.setattr(orq, "_espelhar_lead", lambda conv: None)
+    ref, cz = MagicMock(), CanalQueFinaliza()
+    conv = {"contato": "5511999990000", "id": "c1", "canal": "mktzap", "nome": "Ana"}
+    r = orq._responder_sair(ref, conv, cz)
+    assert r["fluxo"] == "t1_sair" and conv["opt_out"] is True
+    assert [e[0] for e in cz.enviados] == ["texto"] and cz.finalizou == [("5511999990000", 61827, 555)]   # despedida antes, fechamento depois

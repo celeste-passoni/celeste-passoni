@@ -244,6 +244,17 @@ class CanalMktZap:
             log.warning("transfer-no-operator %s: %s", h.get("protocol"), e)
         return {"protocolo": h["protocol"], "setor": setor}
 
+    def finalizar(self, telefone: str, status_id: int, usuario_id: int) -> dict:
+        """Lead que disse que não quer (08/12/2026, clínica): fecha o atendimento, se ele está aberto e no setor da Celeste.
+        Atendimento que já está com a equipe (outro setor ou com atendente) não é fechado pela Celeste."""
+        h = self.atendimento or self.localizar_atendimento(telefone)
+        if h is None:
+            raise MktZapErro("sem atendimento aberto para finalizar")
+        if int(h.get("sector_id") or 0) != int(cfg()["setor_celeste_id"]) or h.get("operator_assigned_id"):
+            raise MktZapErro(f"atendimento no setor {h.get('sector_id')} (atendente {h.get('operator_assigned_id')}): não é da Celeste, não finalizado")
+        self.mz.finalizar_atendimento(h["protocol"], status_id, usuario_id)
+        return {"protocolo": h["protocol"], "status_id": int(status_id)}
+
     def _history_id(self, para: str) -> int:
         if self.atendimento:
             return self.atendimento["id"]
