@@ -141,6 +141,7 @@ class CanalMktZap:
         self.setor_anterior: Optional[int] = None    # quando o template caiu em outro setor e foi movido
         self.operador_removido: Optional[int] = None  # atendente que estava no atendimento antes do template da Celeste
         self._hsm: Optional[dict[str, int]] = None
+        self.nome_contato: Optional[str] = None      # 08/12/2026: nome do lead quando o job envia sem conversa (o send-hsm recusa sem `name`)
 
     # ----------------------------------------------------------- apoio
     def meta(self) -> meta.Meta:
@@ -340,7 +341,9 @@ class CanalMktZap:
         hsm_id = self._mapa_hsm().get(self.nome_no_mktzap(nome))
         if hsm_id is None:
             raise MktZapErro(f"template {self.nome_no_mktzap(nome)} não existe no MarketZap")
-        resp = self.mz.enviar_hsm(para, hsm_id, parametros_corpo, nome=self.conv.get("nome"),
+        # 08/12/2026: sem `name` o MarketZap devolve HTTP 400 "Payload inválido" (rodada das 11h20: 14 templates recusados; o ensaio
+        # de 07/12 passou porque mandava o nome). Os jobs que enviam sem conversa preenchem `nome_contato` com o nome do lead
+        resp = self.mz.enviar_hsm(para, hsm_id, parametros_corpo, nome=self.conv.get("nome") or self.nome_contato or str(para),
                                   setor_id=cfg()["setor_celeste_id"], automatico=bool(cfg().get("atendimento_automatico", True)))
         h = self.localizar_atendimento(para, contact_id=_contact_id_da_resposta(resp), tentativas=3)
         if h is None:

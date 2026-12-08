@@ -73,6 +73,8 @@ def rodar(dry_run: bool = False, limite: Optional[int] = None) -> dict:
             continue
         try:
             mt = canal_do_lead(db, lead, d.get("canal"))
+            if getattr(mt, "nome", None) == "mktzap":   # 08/12/2026: o send-hsm do MarketZap exige o nome do contato
+                mt.nome_contato = str(lead.get("nome") or "").strip() or None
             wamid = mt.enviar_template(lead["celular"], nome_tpl, templates_texto.parametros("TR", nomes.nome_para_chamar(lead)))
         except Exception as e:   # noqa: BLE001
             resumo["erros"] += 1

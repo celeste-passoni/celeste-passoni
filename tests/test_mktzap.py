@@ -131,7 +131,7 @@ class MZ:
         return self.hsm
 
     def enviar_hsm(self, telefone, hsm_id, parametros, nome=None, setor_id=None, automatico=True):
-        self.chamadas.append(("hsm", telefone, hsm_id, tuple(parametros), setor_id))
+        self.chamadas.append(("hsm", telefone, hsm_id, tuple(parametros), setor_id)); self.nomes_hsm = getattr(self, "nomes_hsm", []) + [nome]
         return {"history_id": {"success": True, "contact_id": "waent_934_10"}}
 
     def enviar_texto(self, history_id, texto):
@@ -607,3 +607,18 @@ def test_emoji_do_fim_nao_vira_mensagem_sozinha():
     frase = "Se preferir outro dia da semana, me fala que eu vejo as opções."
     pedacos = dividir_texto(("Uma frase qualquer de enchimento aqui. " * 5).strip() + " " + frase + " 💛", 200)
     assert pedacos[-1].endswith(frase + " 💛") and all(len(p) > 5 for p in pedacos)
+
+
+def test_template_sempre_vai_com_o_nome_do_contato(monkeypatch):
+    """08/12/2026: o send-hsm sem `name` volta HTTP 400 "Payload inválido" (rodada das 11h20). Ordem: nome da conversa, nome do lead
+    que o job informou, e por último o próprio número."""
+    mz = MZ([_atendimento(10, setor=SETOR_CELESTE)])
+    cz = _canal(mz)
+    cz.conv = {}
+    cz.nome_contato = "Ana Souza"
+    cz.enviar_template("5511999990000", "resgate_queda_3cm_v2", ["Ana"])
+    cz.nome_contato = None
+    cz.enviar_template("5511999990000", "resgate_queda_3cm_v2", ["Ana"])
+    cz.conv = {"nome": "Bia Lima"}
+    cz.enviar_template("5511999990000", "resgate_queda_3cm_v2", ["Bia"])
+    assert mz.nomes_hsm == ["Ana Souza", "5511999990000", "Bia Lima"]

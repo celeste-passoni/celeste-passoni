@@ -482,6 +482,8 @@ def _rodar_travado(db, d: dict, resumo: dict, agora: datetime, dry_run: bool, li
                 time.sleep(random.uniform(*intervalo))
                 continue
         extras = _extras_template(dec.template, tarde, lead)
+        if e_mktzap:   # 08/12/2026: o send-hsm do MarketZap exige o nome do contato
+            mt.nome_contato = str(lead.get("nome") or "").strip() or None
         try:
             wamid = mt.enviar_template(lead["celular"], nome_tpl, templates_texto.parametros(dec.template, nomes.nome_para_chamar(lead), **extras),
                                        imagem_cabecalho=templates_texto.TEMPLATES[dec.template].get("imagem"))
