@@ -15,7 +15,7 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from google.cloud import firestore, tasks_v2
 from google.protobuf import timestamp_pb2
 
-from celeste.comum import config, telefones
+from celeste.comum import config, indicacoes, telefones
 from celeste.ferramentas import canal, meta
 
 logging.basicConfig(level=logging.INFO)
@@ -147,6 +147,8 @@ def _conversa_aberta(telefone: str, nome: str | None):
         contato_base = next(n for n in numeros if n in testes)
     elif lead is not None and int((lead.to_dict() or {}).get("passo") or 0) > 0:
         frente = "leads_perdidos"
+    elif indicacoes.ativa(db, numeros) is not None:
+        return _conversa_da_indicacao(numeros, telefone, nome, None)   # 08/12/2026: contato indicado por um lead da Celeste
     else:
         for n in numeros:
             cc = db.collection("campanha_contatos").document(n).get()
@@ -200,6 +202,8 @@ def _conversa_mktzap(telefone: str, nome: str | None = None):
         return None   # lead já passado para a equipe: a conversa segue com as pessoas no MarketZap
     if recente is None and config.parametros().get("mktzap", {}).get("reabrir_conversa_do_lead"):
         recente = _conversa_do_lead_da_celeste(numeros)   # 07/12/2026: lead da Celeste fica com a Celeste, mesmo depois de dias
+    if recente is None and indicacoes.ativa(db, numeros) is not None:
+        return _conversa_da_indicacao(numeros, telefone, nome, "mktzap")   # 08/12/2026: contato indicado por um lead da Celeste
     if recente is None:
         cfg = db.collection("config").document("atendimento").get().to_dict() or {}
         testes = {str(x) for x in (cfg.get("numeros_teste") or [])}
@@ -218,6 +222,28 @@ def _conversa_mktzap(telefone: str, nome: str | None = None):
         campos["wa_id"] = telefone
     recente.reference.set(campos, merge=True)
     return recente.reference
+
+
+def _conversa_da_indicacao(numeros: list[str], telefone: str, nome: str | None, nome_canal: str | None):
+    """08/12/2026 (clínica): a pessoa que um lead indicou ("vou passar o seu contato para a minha filha") escreveu. Abre a conversa
+    dela na frente da Celeste, com o resumo do caso que o lead contou; no número oficial o orquestrador traz o atendimento para o
+    setor da Celeste (mktzap.trazer_de_volta). A indicação vale uma vez."""
+    numero, ind = indicacoes.ativa(db, numeros)
+    base = numero if numero in numeros else telefone
+    contato = db.collection("contatos").document(base)
+    if not contato.get().exists:
+        contato.set({"telefone": base, "nome": nome or ind.get("nome"), "criado_em": firestore.SERVER_TIMESTAMP, "opt_out": False,
+                     "origem": "indicacao"}, merge=True)
+    ref = db.collection("conversas").document()
+    campos = {"contato": base, "wa_id": telefone if telefone != base else None, "nome": nome or ind.get("nome"), "frente": "leads_perdidos",
+              "campanha": None, "modo": "ia", "status": "Em conversa", "aberta": True, "criado_em": firestore.SERVER_TIMESTAMP,
+              "teste": False, **indicacoes.campos_conversa(ind)}
+    if nome_canal:
+        campos["canal"] = nome_canal
+    ref.set(campos)
+    indicacoes.marcar_usada(db, numero, ref.id)
+    log.info("conversa %s aberta por indicação (indicado por %s)", ref.id, (ind.get("indicado_por") or {}).get("conversa_id"))
+    return ref
 
 
 def _conversa_do_lead_da_celeste(numeros: list[str]):

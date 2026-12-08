@@ -121,6 +121,16 @@ def contexto_lead(conversa: dict) -> str:
             linhas.append(f"- CONSULTA AGENDADA (TI Saúde id {ida}), último registro conhecido: {quando} com {prof}. "
                           "Se o lead falar da consulta (quando é, confirmar, trocar, desmarcar), chame consultar_agendamento ANTES de responder e use o que o sistema devolver. "
                           "NUNCA deduza que um agendamento falhou ou mudou a partir de buscar_horarios: o horário do lead nunca aparece como livre justamente porque está reservado para ele.")
+    if conversa.get("indicado_por"):   # 08/12/2026: contato indicado por um lead (jobs: comum/indicacoes.py)
+        por = conversa["indicado_por"] or {}
+        quem = (por.get("nome") or "o lead").strip()
+        rel = (conversa.get("indicacao_relacao") or "").strip()
+        linhas.append(f"- INDICAÇÃO: esta pessoa{f' ({rel} de {quem})' if rel else ''} chegou porque {quem} conversou com você e disse que ia passar "
+                      "o seu contato para ela agendar. É ela quem escreveu agora. Resumo do que foi conversado: "
+                      f"{conversa.get('indicacao_resumo') or '(sem resumo)'} "
+                      f"Na apresentação, diga que {quem} já tinha falado do caso dela com você, para ela não precisar contar tudo de novo; "
+                      "confirme os pontos principais com ela, com naturalidade, e siga o atendimento normal (diagnóstico, valores se ela "
+                      "perguntar, agenda). O cadastro e a consulta são DELA, com os dados dela.")
     if conversa.get("origem") == "espontaneo":
         linhas.append("- Origem: espontâneo (o lead escreveu primeiro; nenhum template foi enviado a ele)")
     linhas.extend(_linhas_recepcao(conversa))

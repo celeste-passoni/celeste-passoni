@@ -690,3 +690,92 @@ def test_regra_de_fechar_no_opt_out_esta_ligada_com_o_motivo_e_o_usuario_da_clin
     import yaml
     f = yaml.safe_load((config.RAIZ / "config" / "parametros.yaml").read_text(encoding="utf-8"))["mktzap"]["finalizar_opt_out"]
     assert f == {"ativo": True, "status_id": 61827, "usuario_id": 98758}   # "Insucesso", usuário "Celeste"
+
+
+# ----------------------------------------------------------------- contato indicado (08/12/2026)
+def _indicar(db, tel="5511999990000", **extra):
+    from celeste.comum import indicacoes
+    conv_mae = {"id": "mae", "contato": "5512988770000", "nome": "Marcilene", "canal": "mktzap"}
+    d = indicacoes.registrar(db, conv_mae, tel, "Ana", "filha", "Queda há 2 anos; já passou por dermatologista; mora em São José dos Campos.")
+    db.store["indicacoes"][d["telefone"]].update(extra)
+    return d
+
+
+def test_indicacao_normaliza_o_numero_e_recusa_o_invalido_e_o_do_proprio_lead():
+    from celeste.comum import indicacoes
+    assert indicacoes.normalizar("(11) 99999-0000") == "5511999990000"
+    assert indicacoes.normalizar("+55 11 99999-0000") == "5511999990000"
+    assert indicacoes.normalizar("9999-0000") is None and indicacoes.normalizar("") is None
+    db = DB()
+    with pytest.raises(ValueError):
+        indicacoes.registrar(db, {"contato": "5511999990000"}, "123", "Ana", "filha", "x")
+    with pytest.raises(ValueError):
+        indicacoes.registrar(db, {"contato": "5511999990000"}, "11 99999-0000", "Ana", "filha", "x")   # o próprio número do lead
+    d = indicacoes.registrar(db, {"id": "c9", "contato": "5512988770000", "nome": "Marcilene"}, "11 99999-0000", " Ana ", "filha", "resumo")
+    assert db.store["indicacoes"]["5511999990000"]["indicado_por"] == {"conversa_id": "c9", "contato": "5512988770000", "nome": "Marcilene", "canal": "meta"}
+    assert d["nome"] == "Ana" and d["usada"] is False and d["valida_ate"] > d["criado_em"]
+
+
+def test_gateway_pessoa_indicada_que_escreve_no_oficial_cai_com_a_celeste_com_o_resumo(gw):
+    """Caso real de 08/12/2026: a mãe ia passar o contato da Celeste para a filha agendar sozinha."""
+    _indicar(gw.db)
+    gw._processar(_ev(NUM_OFICIAL))
+    (cid, conv), = gw.db.store["conversas"].items()
+    assert gw.agendados == [cid]
+    assert conv["canal"] == "mktzap" and conv["frente"] == "leads_perdidos" and conv["origem"] == "indicacao" and conv["teste"] is False
+    assert conv["indicado_por"]["conversa_id"] == "mae" and conv["indicacao_relacao"] == "filha" and "dermatologista" in conv["indicacao_resumo"]
+    assert gw.db.store["indicacoes"]["5511999990000"]["usada"] is True and gw.db.store["indicacoes"]["5511999990000"]["conversa_id"] == cid
+    gw._processar(_ev(NUM_OFICIAL, wamid="wamid.2"))                       # a próxima mensagem dela segue na mesma conversa
+    assert len(gw.db.store["conversas"]) == 1 and gw.agendados == [cid, cid]
+
+
+def test_gateway_indicacao_usada_ou_vencida_nao_abre_conversa(gw):
+    from datetime import timedelta
+    _indicar(gw.db, usada=True)
+    gw._processar(_ev(NUM_OFICIAL))
+    assert not gw.db.store.get("conversas")
+    _indicar(gw.db, valida_ate=datetime.now(timezone.utc) - timedelta(days=1))
+    gw._processar(_ev(NUM_OFICIAL))
+    assert not gw.db.store.get("conversas") and gw.agendados == []
+
+
+def test_gateway_pessoa_indicada_no_numero_atual_tambem_cai_com_a_celeste(gw):
+    _indicar(gw.db, tel="5511988887777")
+    gw._processar(_ev(None, de="5511988887777"))
+    (cid, conv), = gw.db.store["conversas"].items()
+    assert conv.get("canal") is None and conv["frente"] == "leads_perdidos" and conv["origem"] == "indicacao"
+
+
+def test_ferramenta_registrar_indicacao_grava_e_avisa_a_celeste_para_nao_escrever_primeiro():
+    from celeste.comum import indicacoes
+    from celeste.orquestrador import ferramentas_ia
+    db, conv = DB(), {"id": "mae", "contato": "5512988770000", "nome": "Marcilene"}
+    atualizado = {}
+    ctx = ferramentas_ia.Contexto(conversa=conv, telefone=conv["contato"], tisaude=None, viacep=lambda c: {}, enviar_video=lambda v: "",
+                                  avisar_recepcao=lambda m, r: None, atualizar=atualizado.update,
+                                  gravar_indicacao=lambda dados: indicacoes.registrar(db, conv, **dados))
+    r, erro = ferramentas_ia.executar("registrar_indicacao", {"nome": "Ana", "whatsapp": "12 99876-5432", "relacao": "filha",
+                                                              "resumo": "Falhas no couro cabeludo; aplicação na dermatologista doeu."}, ctx)
+    assert not erro and "Não escreva para o número indicado" in r
+    assert db.store["indicacoes"]["5512998765432"]["indicado_por"]["conversa_id"] == "mae"
+    assert atualizado["indicacoes_registradas"] == [{"telefone": "5512998765432", "nome": "Ana", "relacao": "filha"}]
+    r, erro = ferramentas_ia.executar("registrar_indicacao", {"nome": "Ana", "whatsapp": "998", "relacao": "filha", "resumo": "x"}, ctx)
+    assert erro and "inválido" in r
+
+
+def test_contexto_da_pessoa_indicada_traz_quem_indicou_e_o_resumo():
+    from celeste.orquestrador import prompt
+    conv = {"nome": "Ana", "contato": "5511999990000", "frente": "leads_perdidos", "origem": "indicacao", "status": "Em conversa",
+            "indicado_por": {"conversa_id": "mae", "nome": "Marcilene"}, "indicacao_relacao": "filha",
+            "indicacao_resumo": "Falhas no couro cabeludo há 2 anos."}
+    texto = prompt.contexto_lead(conv)
+    assert "INDICAÇÃO" in texto and "filha de Marcilene" in texto and "Falhas no couro cabeludo há 2 anos." in texto
+    assert "espontâneo" not in texto
+
+
+def test_prompt_pede_o_contato_de_quem_vai_chamar_sozinho_e_a_ferramenta_existe():
+    from celeste.orquestrador import ferramentas_ia, prompt
+    assert "registrar_indicacao" in {f["name"] for f in ferramentas_ia.FERRAMENTAS}
+    s = prompt.camadas_estaveis("leads_perdidos")
+    s = s if isinstance(s, str) else " ".join(str(x) for x in s)
+    assert "me passa o nome e o WhatsApp dela" in s and "registrar_indicacao" in s

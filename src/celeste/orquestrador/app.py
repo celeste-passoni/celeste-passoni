@@ -21,7 +21,7 @@ from fastapi import FastAPI, HTTPException
 from google.cloud import firestore, storage
 from pydantic import BaseModel
 
-from celeste.comum import config, nomes
+from celeste.comum import config, indicacoes, nomes
 from celeste.ferramentas import canal, meta, tisaude, transcricao
 from celeste.ferramentas.tisaude_simulado import TiSaudeSimulado
 from celeste.orquestrador import abertura, ferramentas_ia, lembretes_texto, motor, referencias, silencio
@@ -86,7 +86,7 @@ def responder(p: Pedido):
         return {"ok": True, "ignorado": "conversa fechada/pausada"}
     if conv.get("frente") not in FRENTES_IA and not _e_numero_teste(conv.get("contato", "")):
         return _orientar_recepcao(ref, conv)   # sem frente ou campanha da recepção: a IA não atende
-    if not _pode_responder(conv.get("contato", "")):
+    if not _pode_responder(conv.get("contato", "")) and not conv.get("indicado_por"):   # 08/12/2026: contato indicado por um lead
         if _cfg_atendimento().get("modo", "teste") == "producao":   # 25/10/2026: lead da base ainda não disparado → mesmo caminho de quem não tem frente
             return _orientar_recepcao(ref, conv)
         ref.set({"pendente_resposta": False, "modo_teste_ignorado": True}, merge=True)
@@ -153,7 +153,8 @@ def responder(p: Pedido):
         return {"ok": True, "enviado": 0, "sem_resposta": calar}
 
     # abertura sem modelo (15/10/2026): conversa nova, não vinda de template, cuja 1ª mensagem é só um cumprimento
-    if (len(historico) == 1 and not conv.get("template_origem") and conv.get("origem") not in ("disparo", "passagem")
+    # 08/12/2026: quem chegou por indicação fica com o modelo, que já se apresenta citando quem indicou
+    if (len(historico) == 1 and not conv.get("template_origem") and conv.get("origem") not in ("disparo", "passagem", "indicacao")
             and abertura.e_saudacao_solta(texto_lead)):
         return _responder_abertura(ref, conv, mt, texto_lead)
     log.info("abertura fixa não aplicada: turnos=%d origem=%r template_origem=%r saudacao=%s texto=%r", len(historico), conv.get("origem"),
@@ -179,6 +180,7 @@ def responder(p: Pedido):
         enviar_imagem=lambda d: (imagens_pendentes.append(d), "adiado-para-depois-dos-baloes")[1],
         avisar_recepcao=lambda motivo, resumo: _avisar_recepcao(mt, conv, motivo, resumo),
         atualizar=lambda campos: _atualizar_conversa(ref, conv, campos),
+        gravar_indicacao=lambda dados: indicacoes.registrar(db, conv, **dados),
     )
     frente = conv.get("frente") or "leads_perdidos"
     if frente not in ("leads_perdidos",):

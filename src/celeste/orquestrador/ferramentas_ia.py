@@ -107,6 +107,13 @@ FERRAMENTAS: list[dict] = [
     {"name": "registrar_nome", "description": "Registra como o lead se chama quando o nome do cadastro não é o dele (nome de empresa, de outra pessoa) e ele disse o próprio nome ('Valter', 'pode me chamar de Ju'). As mensagens automáticas do sistema passam a usar esse nome. Uma vez, assim que ele disser; não use para o nome que já está no cadastro.",
      "strict": True, "input_schema": {"type": "object", "properties": {"nome": {"type": "string", "description": "primeiro nome, como o lead quer ser chamado"}},
                                       "required": ["nome"], "additionalProperties": False}},
+    {"name": "registrar_indicacao", "description": "Anota o contato de OUTRA pessoa que vai chamar a clínica sozinha (08/12/2026): o lead disse que vai passar o seu contato para a filha, o marido, a mãe etc. agendar, e te passou o nome e o WhatsApp dela. Quando essa pessoa escrever, a conversa dela cai direto com você, com este resumo. Chame UMA vez, assim que o lead passar o número. Você NUNCA escreve primeiro para esse número.",
+     "strict": True, "input_schema": {"type": "object", "properties": {
+         "nome": {"type": "string", "description": "nome da pessoa indicada, como o lead disse"},
+         "whatsapp": {"type": "string", "description": "WhatsApp dela com DDD, como o lead passou"},
+         "relacao": {"type": "string", "description": "quem ela é para o lead: filha, filho, marido, esposa, mãe, amiga..."},
+         "resumo": {"type": "string", "description": "o caso em 2 a 4 frases, com o que o lead contou: queixa, há quanto tempo, tratamentos e médicos anteriores, cidade/dificuldade de vir, o que já foi informado (valores, modalidades) e o que ficou combinado"}},
+         "required": ["nome", "whatsapp", "relacao", "resumo"], "additionalProperties": False}},
     {"name": "atualizar_status", "description": "Registra o resultado da conversa quando ela chega a um desfecho sem agendamento (ex.: Irá nos retornar, Achou caro). 'Não é lead' (07/11/2026): o contato não é paciente nem interessado em consulta (empresa oferecendo produto ou serviço, fornecedor, parceria, candidato a vaga, cobrança, número errado/engano): responda uma vez com educação e chame com este status na MESMA resposta; a conversa é encerrada e ele sai dos lembretes e da esteira. 'Está em outra clínica' (16/11/2026): o lead recusou dizendo que já trata com outro profissional/clínica ou que já fez o tratamento: agradeça em UM balão, sem oferta nem argumento, e chame com este status na MESMA resposta; ele sai dos lembretes.",
      "strict": True, "input_schema": {"type": "object", "properties": {
          "status": {"type": "string", "enum": ["Irá nos retornar", "Vamos retornar na data solicitada", "Achou caro", "Quer pelo convênio",
@@ -219,10 +226,11 @@ class Contexto:
     """Estado da conversa disponível às ferramentas (injetado pelo orquestrador)."""
     def __init__(self, conversa: dict, telefone: str, tisaude: ts.TiSaude, viacep: Callable[[str], dict],
                  enviar_video: Callable[[str], str], avisar_recepcao: Callable[[str, str], None], atualizar: Callable[[dict], None],
-                 enviar_imagem: "Callable[[str], str] | None" = None):
+                 enviar_imagem: "Callable[[str], str] | None" = None, gravar_indicacao: "Callable[[dict], dict] | None" = None):
         self.conversa, self.telefone, self.ts = conversa, telefone, tisaude
         self.viacep, self.enviar_video, self.avisar_recepcao, self.atualizar = viacep, enviar_video, avisar_recepcao, atualizar
         self.enviar_imagem = enviar_imagem or (lambda chave: "sem-envio-de-imagem")
+        self.gravar_indicacao = gravar_indicacao
         self.encerrar = False
 
 
@@ -540,6 +548,15 @@ def _executar(nome: str, e: dict, ctx: Contexto) -> Any:
     if nome == "registrar_nome":   # 28/10/2026: cadastro com nome de empresa; a mensagem fixa do "Agora não" saiu "Entendo, Ecolife!"
         ctx.atualizar({"nome_tratamento": " ".join(e["nome"].split())[:40]})
         return {"ok": True}
+
+    if nome == "registrar_indicacao":   # 08/12/2026 (clínica): a mãe vai passar o contato para a filha agendar sozinha
+        if ctx.gravar_indicacao is None:
+            raise ValueError("registro de indicação indisponível nesta conversa")
+        d = ctx.gravar_indicacao({"whatsapp": e["whatsapp"], "nome": e["nome"], "relacao": e["relacao"], "resumo": e["resumo"]})
+        feitas = list(ctx.conversa.get("indicacoes_registradas") or []) + [{"telefone": d["telefone"], "nome": d["nome"], "relacao": d["relacao"]}]
+        ctx.atualizar({"indicacoes_registradas": feitas})
+        return {"ok": True, "aviso": f"Anotado. Agradeça em um balão curto e diga que, quando {d['nome'] or 'ela'} chamar neste mesmo WhatsApp da clínica, "
+                                     "você já vai estar com o caso. Não escreva para o número indicado: a pessoa é que chama."}
 
     if nome == "atualizar_status":
         status = e["status"]
