@@ -535,7 +535,7 @@ portao:                                # 26/10/2026 (aprovado pela clínica): re
 # ---------------------------------------------------------------------
 # MarketZap (25/11/2026): a Celeste no número oficial da clínica, dentro do setor exclusivo dela.
 # Entrada = webhook da Meta (app da Celeste inscrito na WABA 1470345631783377); saída = API pública do MarketZap.
-# Credenciais: MKTZAP_COMPANY_ID e MKTZAP_CLIENT_KEY (.env / Secret Manager). A Celeste NÃO tem usuário no MarketZap.
+# Credenciais: MKTZAP_COMPANY_ID e MKTZAP_CLIENT_KEY (.env / Secret Manager). As mensagens saem sem usuário; só o fechamento do atendimento é assinado (finalizar_opt_out.usuario_id).
 # ---------------------------------------------------------------------
 mktzap:
   api: "https://api.mktzap.com.br"
@@ -561,9 +561,9 @@ mktzap:
   somente_numeros: []                   # 08/12/2026 (clínica): piloto liberado, sem trava (até 08/12 11h: só ["5511999405671"]). 04/12/2026 (clínica): enquanto o MarketZap está em TESTE, a Celeste só atende ESTES números no número oficial (com ou sem template). Os demais, mesmo os de numeros_teste, ficam com a equipe. Lista vazia = sem essa trava
   procurar_atendimento_minutos: 30      # janela da busca do atendimento pelo telefone (updatedFrom), quando não há contact_id
   finalizar_opt_out:                    # 08/12/2026 (clínica): lead disse que não quer → a Celeste fecha o atendimento no MarketZap (a caixinha não fica aberta no setor dela)
-    ativo: false                        # liga quando houver usuario_id
+    ativo: true                         # ligado em 08/12/2026 16h30, depois do teste em atendimentos reais
     status_id: 61827                    # motivo de finalização "Insucesso" (escolha da clínica, 08/12/2026)
-    usuario_id: null                    # usuário do MarketZap que assina o fechamento (a API exige; a Celeste não tem usuário próprio)
+    usuario_id: 98758                   # usuário "Celeste" do MarketZap (antigo Apex.BI, renomeado pela clínica em 08/12/2026): assina o fechamento e precisa ter acesso ao setor da Celeste
   trazer_de_volta: true                 # 07/12/2026 (clínica): lead da Celeste fica com a Celeste. Se ele escreve e o MarketZap abriu (ou alguém moveu) o atendimento em outro setor, a Celeste traz de volta para o setor dela e responde
   reabrir_conversa_do_lead: true        # 07/12/2026: lead ainda na base da Celeste que volta a escrever depois de a conversa dela fechar (qualquer tempo) reabre a MESMA conversa, com o histórico. Não vale para quem ela passou à equipe nem para quem saiu da base
 

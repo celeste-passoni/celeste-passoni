@@ -684,3 +684,9 @@ def test_botao_nao_quero_despede_e_fecha_o_atendimento(orq, monkeypatch):
     r = orq._responder_sair(ref, conv, cz)
     assert r["fluxo"] == "t1_sair" and conv["opt_out"] is True
     assert [e[0] for e in cz.enviados] == ["texto"] and cz.finalizou == [("5511999990000", 61827, 555)]   # despedida antes, fechamento depois
+
+
+def test_regra_de_fechar_no_opt_out_esta_ligada_com_o_motivo_e_o_usuario_da_clinica():
+    import yaml
+    f = yaml.safe_load((config.RAIZ / "config" / "parametros.yaml").read_text(encoding="utf-8"))["mktzap"]["finalizar_opt_out"]
+    assert f == {"ativo": True, "status_id": 61827, "usuario_id": 98758}   # "Insucesso", usuário "Celeste"

@@ -147,6 +147,9 @@ def responder(p: Pedido):
     if calar:
         ref.set({"pendente_resposta": False, "sem_resposta_em": datetime.now(timezone.utc), "sem_resposta_motivo": calar}, merge=True)
         log.info("sem resposta (conversa %s): %s | lead: %r", p.conversa_id, calar, texto_lead[:80])
+        if conv.get("opt_out"):   # 08/12/2026: quem já saiu e só reagiu ou se despediu de novo: a conversa e a caixinha voltam a ficar fechadas
+            ref.set({"aberta": False}, merge=True)
+            _finalizar_no_mktzap(ref, conv, mt)
         return {"ok": True, "enviado": 0, "sem_resposta": calar}
 
     # abertura sem modelo (15/10/2026): conversa nova, não vinda de template, cuja 1ª mensagem é só um cumprimento
