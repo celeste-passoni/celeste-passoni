@@ -66,14 +66,32 @@ def finais_da_rodada(agora: Optional[datetime] = None, d: Optional[dict] = None)
     return {int(x) for x in finais} if finais is not None else None
 
 
-def ordenar_fila(docs: list, d: Optional[dict] = None) -> list:
+def recem_perdido(lead: dict, agora: Optional[datetime] = None, d: Optional[dict] = None) -> bool:
+    """08/12/2026 (clínica): o lead completou as 24 h de ontem (0h) para cá? Com `disparos.recem_perdidos_primeiro_dias` = 1,
+    quem virou perdido ontem ou hoje vai na frente do estoque e não entra na divisão por final. Sem o parâmetro: ninguém."""
+    d = d or config.parametros()["disparos"]
+    dias = d.get("recem_perdidos_primeiro_dias")
+    criado = lead.get("lead_created_at")
+    if dias is None or not criado:
+        return False
+    agora = (agora or datetime.now(FUSO)).astimezone(FUSO)
+    inicio = agora.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=int(dias))
+    return _dt(criado) + timedelta(hours=24) >= inicio
+
+
+def ordenar_fila(docs: list, d: Optional[dict] = None, agora: Optional[datetime] = None) -> list:
     """Prioridade da fila (07/12/2026, clínica): com `disparos.nunca_abordados_primeiro`, vêm antes os leads que a Celeste nunca
     abordou (passo 0) e depois os que já receberam template dela. É só prioridade: os já abordados também entram, quando chega a
-    vez. Dentro de cada grupo vale a ordem da consulta (`disparos.priorizar`: mais antigos ou mais recentes pela criação do lead)."""
+    vez. Dentro de cada grupo vale a ordem da consulta (`disparos.priorizar`: mais antigos ou mais recentes pela criação do lead).
+    08/12/2026: antes de todos vêm os que viraram perdidos de ontem para cá (`recem_perdido`)."""
     d = d or config.parametros()["disparos"]
-    if not d.get("nunca_abordados_primeiro"):
-        return list(docs)
-    return sorted(docs, key=lambda doc: int((doc.to_dict() or {}).get("passo") or 0) > 0)   # ordenação estável
+
+    def chave(doc) -> tuple:
+        lead = doc.to_dict() or {}
+        return (not recem_perdido(lead, agora, d),
+                bool(d.get("nunca_abordados_primeiro")) and int(lead.get("passo") or 0) > 0)
+
+    return sorted(docs, key=chave)   # ordenação estável
 
 
 def no_estoque(lead: dict, agora: Optional[datetime] = None, d: Optional[dict] = None) -> bool:
@@ -365,8 +383,10 @@ def _rodar_travado(db, d: dict, resumo: dict, agora: datetime, dry_run: bool, li
     tarde = _tarde_livre_hoje(tisaude.TiSaude()) if precisa_tarde and not dry_run else False
     mt = None if dry_run else canal.para_envio(d.get("canal"))   # 25/11/2026: "mktzap" = número oficial, setor da Celeste
     aprovados = None if dry_run else templates_aprovados(mt)   # 06/11/2026: T2 v3 em análise; se não estiver aprovado, sai a reserva (v2)
-    ordem = firestore.Query.DESCENDING if d.get("priorizar", "mais_recentes") == "mais_recentes" else firestore.Query.ASCENDING
-    consulta = db.collection("leads").where("elegivel", "==", True).where("opt_out", "==", False).order_by("lead_created_at", direction=ordem)
+    # 08/12/2026: a consulta é SEMPRE do mais recente para o mais antigo (é o índice composto que existe no Firestore); para
+    # "mais_antigos" a lista é invertida depois de lida. Pedir ASCENDING direto exigia outro índice e derrubou a rodada das 11h (HTTP 500).
+    mais_antigos = d.get("priorizar", "mais_recentes") != "mais_recentes"
+    consulta = db.collection("leads").where("elegivel", "==", True).where("opt_out", "==", False).order_by("lead_created_at", direction=firestore.Query.DESCENDING)
     teste = numeros_teste(db)
     canal_nome = d.get("canal") or "meta"
     e_mktzap = canal_nome == "mktzap"
@@ -386,7 +406,8 @@ def _rodar_travado(db, d: dict, resumo: dict, agora: datetime, dry_run: bool, li
 
     # 07/11/2026: materializa a consulta ANTES do laço. Com o stream aberto durante os envios (4-12 s cada), o gRPC do Firestore
     # estourava o prazo (~5 min, '504 Deadline Exceeded') e a rodada morria no 34º envio com HTTP 500.
-    docs = ordenar_fila(list(consulta.stream()), d)
+    lidos = list(consulta.stream())
+    docs = ordenar_fila(lidos[::-1] if mais_antigos else lidos, d)
     for doc in docs:
         if resumo["enviados"] >= cota:
             break
@@ -406,7 +427,8 @@ def _rodar_travado(db, d: dict, resumo: dict, agora: datetime, dry_run: bool, li
             if canal.fora_do_teste(lead.get("celular")):   # MarketZap em teste: só os números de mktzap.somente_numeros
                 pulo("fora_do_teste_mktzap")
                 continue
-            if finais is not None and int(str(lead.get("celular") or "0")[-1]) not in finais and no_estoque(lead, d=d):
+            if (finais is not None and int(str(lead.get("celular") or "0")[-1]) not in finais and no_estoque(lead, d=d)
+                    and not recem_perdido(lead, d=d)):   # 08/12/2026: quem virou perdido de ontem para cá vai com qualquer final
                 pulo("fora_dos_finais_da_rodada")
                 continue
         resumo["candidatos"] += 1

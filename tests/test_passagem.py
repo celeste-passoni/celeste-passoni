@@ -72,7 +72,8 @@ def test_quem_estava_na_esteira_do_numero_antigo_recomeca_pelo_primeiro_contato_
 def test_trava_do_teste_vale_para_todo_template_no_numero_oficial(monkeypatch):
     from celeste.ferramentas import canal
     from celeste.ferramentas.mktzap import MktZapErro
-    assert config.parametros()["mktzap"]["somente_numeros"] == ["5511999405671"]   # o teste do MarketZap é só o número do usuário
+    assert config.parametros()["mktzap"]["somente_numeros"] == []                  # 08/12/2026: piloto liberado, sem trava
+    monkeypatch.setitem(config.parametros()["mktzap"], "somente_numeros", ["5511999405671"])   # com a trava (como ficou até 08/12)
     assert canal.fora_do_teste("5511988887777") and not canal.fora_do_teste("5511999405671")
     assert not canal.fora_do_teste("551199405671")                                 # mesma linha, grafia sem o 9
     mz = MagicMock()
@@ -461,6 +462,7 @@ def test_ensaio_da_passagem_so_para_o_numero_de_teste_e_sem_gravar_em_leads(monk
     agora = datetime.now(timezone.utc)
     db = DB()
     db.store["config"] = {"atendimento": {"numeros_teste": ["5511999405671", "5511988887777"]}}
+    monkeypatch.setitem(config.parametros()["mktzap"], "somente_numeros", ["5511999405671"])   # com a trava do teste ligada
     with pytest.raises(ValueError):
         mktzap_teste.passagem_teste("5511900000000", db=db)                                 # não é número de teste
     with pytest.raises(ValueError):
@@ -520,3 +522,22 @@ def test_fila_comeca_pelos_mais_antigos_que_a_celeste_nunca_abordou():
     fila = [doc("ago-abordado", 3), doc("set-novo", 0), doc("set-abordado", 1), doc("out-novo", None), doc("nov-novo", 0)]
     assert [x.id for x in disparos.ordenar_fila(fila, d)] == ["set-novo", "out-novo", "nov-novo", "ago-abordado", "set-abordado"]
     assert [x.id for x in disparos.ordenar_fila(fila, dict(d, nunca_abordados_primeiro=False))] == [x.id for x in fila]
+
+
+def test_quem_virou_perdido_de_ontem_para_ca_vai_na_frente_do_estoque():
+    """08/12/2026 (clínica): os perdidos de ontem (e de hoje) saem já na rodada, antes do estoque e com qualquer final."""
+    from datetime import datetime, timedelta
+    from types import SimpleNamespace
+    d = config.parametros()["disparos"]
+    assert d["recem_perdidos_primeiro_dias"] == 1
+    agora = datetime(2026, 12, 8, 11, 5, tzinfo=disparos.FUSO)
+    criado = lambda dia, hora=9: datetime(2026, dia // 100, dia % 100, hora, tzinfo=disparos.FUSO)
+    doc = lambda nome, quando, passo=0: SimpleNamespace(id=nome, to_dict=lambda: {"passo": passo, "lead_created_at": quando})
+    fila = [doc("set-abordado", criado(910), 2), doc("set-novo", criado(915)), doc("05dez", criado(1205)),
+            doc("06dez", criado(1206)), doc("07dez", criado(1207))]
+    assert [x.id for x in disparos.ordenar_fila(fila, d, agora)] == ["06dez", "07dez", "set-novo", "05dez", "set-abordado"]
+    assert not disparos.recem_perdido({"lead_created_at": criado(1205, 23)}, agora, d)      # virou perdido em 06/12: é estoque
+    assert disparos.recem_perdido({"lead_created_at": criado(1206, 0)}, agora, d)           # virou perdido ontem
+    sem = {k: v for k, v in d.items() if k != "recem_perdidos_primeiro_dias"}
+    assert not disparos.recem_perdido({"lead_created_at": criado(1207)}, agora, sem)
+    assert [x.id for x in disparos.ordenar_fila(fila, sem, agora)] == ["set-novo", "05dez", "06dez", "07dez", "set-abordado"]

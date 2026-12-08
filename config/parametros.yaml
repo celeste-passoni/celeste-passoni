@@ -558,7 +558,7 @@ mktzap:
     faltou_a_consulta: celeste_10_faltou_a_consulta                               # CFAL
     consulta_cancelada_clinica: celeste_11_consulta_cancelada_clinica             # CCAN
   limite_texto: 3900                    # 03/12/2026: o suporte subiu o limite do send-message-waent de 255 para 4000 (testado: 4000 passa, 4096 dá 422); acima disso, mensagens seguidas
-  somente_numeros: ["5511999405671"]    # 04/12/2026 (clínica): enquanto o MarketZap está em TESTE, a Celeste só atende ESTES números no número oficial (com ou sem template). Os demais, mesmo os de numeros_teste, ficam com a equipe. Lista vazia = sem essa trava
+  somente_numeros: []                   # 08/12/2026 (clínica): piloto liberado, sem trava (até 08/12 11h: só ["5511999405671"]). 04/12/2026 (clínica): enquanto o MarketZap está em TESTE, a Celeste só atende ESTES números no número oficial (com ou sem template). Os demais, mesmo os de numeros_teste, ficam com a equipe. Lista vazia = sem essa trava
   procurar_atendimento_minutos: 30      # janela da busca do atendimento pelo telefone (updatedFrom), quando não há contact_id
   trazer_de_volta: true                 # 07/12/2026 (clínica): lead da Celeste fica com a Celeste. Se ele escreve e o MarketZap abriu (ou alguém moveu) o atendimento em outro setor, a Celeste traz de volta para o setor dela e responde
   reabrir_conversa_do_lead: true        # 07/12/2026: lead ainda na base da Celeste que volta a escrever depois de a conversa dela fechar (qualquer tempo) reabre a MESMA conversa, com o histórico. Não vale para quem ela passou à equipe nem para quem saiu da base
@@ -588,6 +588,7 @@ disparos:
   intervalo_entre_envios_segundos: [4, 12]            # ritmo humano entre um lead e outro
   priorizar: "mais_antigos"             # mais_recentes | mais_antigos (pela criação do lead). 07/12/2026 (clínica): começa pelos mais antigos (até 07/12: mais_recentes)
   nunca_abordados_primeiro: true        # 07/12/2026 (clínica): antes vêm os leads que a Celeste nunca abordou; os que já receberam template dela no número antigo vêm depois. É só prioridade: todos entram
+  recem_perdidos_primeiro_dias: 1       # 08/12/2026 (clínica): quem completou as 24 h de ontem (0h) para cá vai na frente do estoque, com qualquer final de 0 a 3 (não entra na divisão por final). Sem a linha = sem essa prioridade
   # Os MESMOS templates que a clínica usa hoje no MarketZap (decisão de 09/10/2026); textos em src/celeste/jobs/templates_texto.py
   templates:                            # nome na Meta (idioma pt_BR); {{1}} = primeiro nome
     T1: celeste_1_atendimento_em_aberto   # 07/12/2026 (clínica): "Aqui é a Celeste… o seu atendimento ficou em aberto… Posso dar continuidade por aqui?", botões Sim, pode continuar · Não tenho interesse (número oficial, Meta id 2681861208947626; cadastrado como UTILITY, aprovado pela Meta como MARKETING em 07/12/2026). Até 07/12: resgate_queda_3cm_v2 (número antigo, imagem da Dra.)
