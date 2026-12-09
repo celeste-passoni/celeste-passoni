@@ -86,7 +86,7 @@ def responder(p: Pedido):
         return {"ok": True, "ignorado": "conversa fechada/pausada"}
     if conv.get("frente") not in FRENTES_IA and not _e_numero_teste(conv.get("contato", "")):
         return _orientar_recepcao(ref, conv)   # sem frente ou campanha da recepção: a IA não atende
-    if not _pode_responder(conv.get("contato", "")) and not conv.get("indicado_por"):   # 08/12/2026: contato indicado por um lead
+    if not _pode_responder(conv.get("contato", "")) and not _liberada(conv):   # 08/12/2026: indicado por um lead; 09/12: liberada pela equipe
         if _cfg_atendimento().get("modo", "teste") == "producao":   # 25/10/2026: lead da base ainda não disparado → mesmo caminho de quem não tem frente
             return _orientar_recepcao(ref, conv)
         ref.set({"pendente_resposta": False, "modo_teste_ignorado": True}, merge=True)
@@ -387,7 +387,7 @@ def lembrete(p: PedidoLembrete):
         raise HTTPException(404, "conversa não existe")
     if not conv.get("aberta") or conv.get("modo", "ia") != "ia" or conv.get("opt_out"):
         raise HTTPException(400, "conversa fechada, em modo humano ou opt-out")
-    if conv.get("frente") not in FRENTES_IA or not _pode_responder(conv.get("contato", "")):
+    if conv.get("frente") not in FRENTES_IA or not (_pode_responder(conv.get("contato", "")) or _liberada(conv)):
         raise HTTPException(400, "fora do modo de atendimento atual (lembrete só para quem a Celeste pode responder)")
     if not (conv.get("primeira_msg_celeste_em") or conv.get("ultimo_template_em")):
         raise HTTPException(400, "a Celeste ainda não conversou nesta conversa")
@@ -686,6 +686,12 @@ def _lead_contatado(contato: str) -> bool:
     um lead da base que escreve antes de ser disparado é tratado como sem frente (orientação à recepção)."""
     doc = db.collection("leads").document(contato).get()
     return bool(doc.exists and int((doc.to_dict() or {}).get("passo") or 0) > 0)
+
+
+def _liberada(conv: dict) -> bool:
+    """Conversa fora da base que a Celeste atende mesmo assim: contato indicado por um lead (08/12/2026) ou liberado pela equipe
+    (09/12/2026: campo `liberada_pela_equipe`, gravado a pedido da clínica junto com a frente da IA)."""
+    return bool(conv.get("indicado_por") or conv.get("liberada_pela_equipe"))
 
 
 def _pode_responder(contato: str) -> bool:

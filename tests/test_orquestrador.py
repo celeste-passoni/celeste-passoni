@@ -1599,3 +1599,15 @@ def test_numero_de_ferramentas_strict_nao_cresce_sem_teste_na_api():
     strict = [f["name"] for f in ferramentas_ia.FERRAMENTAS if f.get("strict")]
     assert "registrar_indicacao" not in strict
     assert len(strict) <= 17, strict
+
+
+def test_conversa_liberada_pela_equipe_ou_indicada(monkeypatch):
+    """09/12/2026: a equipe pode passar para a Celeste um contato fora da base (ex.: escreveu espontaneamente no número antigo)."""
+    import sys
+    import google.cloud.firestore as fs
+    monkeypatch.setattr(fs, "Client", lambda **k: None)
+    sys.modules.pop("celeste.orquestrador.app", None)
+    from celeste.orquestrador import app as orq
+    assert orq._liberada({"liberada_pela_equipe": {"em": "x"}})
+    assert orq._liberada({"indicado_por": {"conversa_id": "a"}})
+    assert not orq._liberada({"frente": "leads_perdidos"})
