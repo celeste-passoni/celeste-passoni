@@ -11,7 +11,7 @@ import logging
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable
 
-from celeste.comum import config
+from celeste.comum import cadastro_minimo, config
 from celeste.ferramentas import tisaude as ts
 
 log = logging.getLogger(__name__)
@@ -355,6 +355,10 @@ def _executar(nome: str, e: dict, ctx: Contexto) -> Any:
             g = config.parametros().get("cadastro_generico") or {}
             e = {**e, "cpf": g.get("cpf", "") or "", "nascimento": e.get("nascimento") or g.get("nascimento", ""), "email": g.get("email", ""),
                  "como_conheceu": g.get("indicado", ""), "cep": g.get("cep", ""), "numero": g.get("numero", ""), "complemento": g.get("complemento", "")}
+        elif cadastro_minimo.ativo_para(ctx.conversa):   # 09/12/2026: só nome e CPF; o resto vem dos genéricos da clínica
+            if not re.sub(r"\D", "", e.get("cpf") or ""):
+                raise ValueError("CPF não informado: no cadastro simplificado peça o nome completo e o CPF")
+            e = cadastro_minimo.completar(e)
         elif not re.sub(r"\D", "", e.get("cpf") or ""):
             raise ValueError("CPF não informado: peça o CPF; só cadastre sem CPF com dados_genericos=true, depois de o lead recusar os dados após UMA insistência")
         # 27/10/2026 (decisão da clínica): um cadastro por paciente. Só reaproveita o cadastro da conversa se for a MESMA pessoa

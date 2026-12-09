@@ -1640,3 +1640,15 @@ def test_mktzap_encaminhar_sem_botao():
     """09/12/2026 (caso final 1482): no número oficial a Celeste prometia um botão que não existe."""
     assert "Nunca fale em botão" in prompt.contexto_lead({"canal": "mktzap", "contato": "5511900000000"})
     assert "Nunca fale em botão" not in prompt.contexto_lead({"contato": "5511900000000"})
+
+
+def test_cadastro_minimo_so_nome_e_cpf(monkeypatch):
+    """09/12/2026 (clínica): teste do pré-cadastro só com nome e CPF, primeiro só no número do usuário."""
+    from celeste.comum import cadastro_minimo
+    assert cadastro_minimo.ativo_para({"contato": "5511999405671"})
+    assert not cadastro_minimo.ativo_para({"contato": "5511900000000"})
+    assert "CADASTRO SIMPLIFICADO" in prompt.contexto_lead({"contato": "5511999405671"})
+    assert "CADASTRO SIMPLIFICADO" not in prompt.contexto_lead({"contato": "5511900000000"})
+    d = cadastro_minimo.completar({"nome": "ANA SOUZA", "cpf": "12345678909", "nascimento": "", "email": "", "cep": "", "numero": "", "complemento": "", "como_conheceu": ""})
+    assert d["cpf"] == "12345678909" and d["nascimento"] and d["email"] and d["cep"] and d["como_conheceu"]
+    assert cadastro_minimo.completar({"email": "a@b.com"})["email"] == "a@b.com"
