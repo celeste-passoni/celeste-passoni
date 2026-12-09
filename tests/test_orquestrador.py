@@ -1652,3 +1652,21 @@ def test_cadastro_minimo_so_nome_e_cpf(monkeypatch):
     d = cadastro_minimo.completar({"nome": "ANA SOUZA", "cpf": "12345678909", "nascimento": "", "email": "", "cep": "", "numero": "", "complemento": "", "como_conheceu": ""})
     assert d["cpf"] == "12345678909" and d["nascimento"] and d["email"] and d["cep"] and d["como_conheceu"]
     assert cadastro_minimo.completar({"email": "a@b.com"})["email"] == "a@b.com"
+
+
+def test_imagem_de_referencia_so_fica_marcada_depois_do_envio_real():
+    """09/12/2026 (caso Heide): a resposta com a imagem foi descartada (mensagem nova do lead) e a imagem ficou como enviada."""
+    import importlib, sys
+    from unittest.mock import MagicMock
+    from google.cloud import firestore as fs
+    orig = fs.Client
+    fs.Client = MagicMock()
+    try:
+        sys.modules.pop("celeste.orquestrador.app", None)
+        app = importlib.import_module("celeste.orquestrador.app")
+    finally:
+        fs.Client = orig
+    ref, conv = MagicMock(), {}
+    app._atualizar_conversa(ref, conv, {"imagens_referencia_enviadas": ["x.jpg"], "status": "Em conversa"})
+    assert conv["imagens_referencia_enviadas"] == ["x.jpg"]
+    ref.set.assert_called_once_with({"status": "Em conversa"}, merge=True)

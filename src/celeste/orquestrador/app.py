@@ -846,7 +846,7 @@ def _guardar_midia(doc, conteudo: bytes, mime: str) -> None:
 
 
 # ----------------------------------------------------------------- ações laterais
-MIDIA_SO_APOS_ENVIO = ("videos_enviados", "fotos_enviadas")
+MIDIA_SO_APOS_ENVIO = ("videos_enviados", "fotos_enviadas", "imagens_referencia_enviadas")   # 09/12/2026: a referência também (caso Heide: resposta descartada, imagem nunca saiu e ficou como enviada)
 
 
 def _atualizar_conversa(ref, conv: dict, campos: dict) -> None:
