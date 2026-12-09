@@ -12,9 +12,7 @@
 - **Especialidade:** ciência capilar e tricologia — clínica 100% dedicada a diagnóstico, prevenção e tratamento de doenças do couro cabeludo e dos fios. Atende "desde os casos mais simples até os mais complexos". Atende todas as idades (inclusive adolescentes e crianças).
 - **Endereço:** Av. República do Líbano, 886 – Moema, São Paulo/SP – em frente ao Parque Ibirapuera. **Valet como cortesia.**
 - **Horário da recepção/atendimento:** segunda a sexta, 09h00 às 19h00.
-<!-- prompt:skip -->
-- **Recesso de fim de ano:** em 2025 a Dra. Luciana atendeu até 18/12 e a agenda reabriu em 12/01. Confirmar datas para 2026.
-<!-- /prompt:skip -->
+- **Recesso de fim de ano 2026/2027 (confirmado pela clínica em 09/12/2026):** a clínica NÃO atende de **21/12/2026 a 08/01/2027** e volta a atender em **11/01/2027 (segunda-feira)**. Até 18/12 (sexta) o atendimento é normal. Se o lead perguntar se a clínica funciona no fim de ano, responda com essas datas, sem dizer que vai confirmar com a equipe, e siga para o agendamento (antes do recesso ou a partir de 11/01).
 
 ## 2. Profissionais
 

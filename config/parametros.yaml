@@ -18,8 +18,8 @@ clinica:
     inicio: "09:00"
     fim: "19:00"
   recesso_fim_de_ano:            # preencher a cada ano; null = sem recesso definido
-    ultimo_dia_atendimento: null # ex.: "2026-12-18"
-    retorno: null                # ex.: "2027-01-12"
+    ultimo_dia_atendimento: "2026-12-18"   # 09/12/2026 (clínica): fechada de 21/12/2026 a 08/01/2027 (18/12 é a última sexta)
+    retorno: "2027-01-11"
 
 # ---------------------------------------------------------------------
 # Profissionais ofertados para PRIMEIRA CONSULTA (o que a IA vende).
