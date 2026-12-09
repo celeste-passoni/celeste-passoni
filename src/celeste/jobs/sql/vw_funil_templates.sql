@@ -12,7 +12,7 @@
 -- o espelho roda às 00:30 para a tabela da manhã ter o dia anterior completo. status_lead e status de entrega são os atuais.
 -- status_lead (06/11/2026): o mesmo status do painel da Celeste (leads.status_ia; opt-out → 'Não quer (opt-out)'), com
 -- 'Em conversa' dividido em 'Em conversa - Interagiu' quando o lead escreveu texto livre (não só clicou em botão).
--- texto_livre (13/11/2026, pedido da clínica): o lead que respondeu escrevendo (sem botão) conta UMA vez, no último template da
+-- texto_livre (13/11/2026, pedido da clínica; 09/12: inclui quem clicou no botão e depois escreveu): o lead que escreveu conta UMA vez, no último template da
 -- esteira (etapa T1, T2 ou T3) enviado antes da primeira resposta escrita dele. Retomada, recontato e retorno combinado não
 -- recebem o texto livre (vai para o template da esteira anterior), para o total da tabela T1–T3 bater com o gráfico de status.
 -- tipo_resposta continua sendo a resposta a cada envio.
@@ -78,6 +78,13 @@ msgs_lead AS (
   FROM `vertical-theory-489419-a7.ia_atendimento.mensagens` m
   JOIN `vertical-theory-489419-a7.ia_atendimento.conversas` c ON c._id = m._pai_id
   WHERE m.direcao = 'lead' AND m.recebido_em IS NOT NULL AND m.recebido_em <= CURRENT_TIMESTAMP()   -- até agora (08/12/2026)
+    AND NOT COALESCE(m.importada, FALSE)   -- 09/12/2026: conversa da recepção copiada para a Celeste (passagem) não é resposta a ela
+),
+escrita_pos_template AS (   -- 09/12/2026: mensagem escrita (não botão) DEPOIS do 1º template da Celeste ao lead
+  SELECT ml.contato, ml.recebido_em
+  FROM msgs_lead ml
+  JOIN (SELECT contato, MIN(enviado_em) AS primeiro_envio FROM envios GROUP BY contato) pe ON pe.contato = ml.contato
+  WHERE ml.botao IS NULL AND ml.tipo IN ('text', 'audio', 'image', 'document') AND ml.recebido_em >= pe.primeiro_envio
 ),
 resp_janela AS (   -- sem contexto: último template recebido antes da mensagem
   SELECT ml.msg_id, e.wamid
@@ -196,12 +203,13 @@ aguardando AS (
     AND u.contato NOT IN (SELECT contato FROM marc_lead)
     AND DATE_DIFF(CURRENT_DATE('America/Sao_Paulo'), DATE(u.enviado_em, 'America/Sao_Paulo'), DAY) >= prox.prazo_dias   -- até hoje (08/12/2026)
 ),
-tl_lead AS (   -- 13/11/2026: primeira resposta escrita (sem botão) de cada lead, e o envio a que ela respondeu
-  SELECT contato, MIN(primeira_resposta_em) AS em,
-    ARRAY_AGG(wamid ORDER BY primeira_resposta_em LIMIT 1)[OFFSET(0)] AS wamid_resposta
-  FROM linhas_envio
-  WHERE primeira_resposta_em IS NOT NULL AND primeiro_botao IS NULL
-  GROUP BY contato
+tl_lead AS (   -- primeira mensagem escrita de cada lead depois de um template, e o último envio antes dela
+  -- 09/12/2026 (clínica): conta também quem clicou no botão e DEPOIS escreveu (antes só contava se a 1ª resposta ao template
+  -- era escrita; os 3 agendados de 08/12 clicaram e depois conversaram, e ficavam fora de 'Com interação')
+  SELECT t.contato, t.em, eo.wamid AS wamid_resposta
+  FROM (SELECT contato, MIN(recebido_em) AS em FROM escrita_pos_template GROUP BY contato) t
+  JOIN envios_ord eo ON eo.contato = t.contato AND eo.enviado_em <= t.em
+  QUALIFY ROW_NUMBER() OVER (PARTITION BY t.contato ORDER BY eo.enviado_em DESC) = 1
 ),
 tl_atrib AS (   -- último envio da esteira (T1, T2 ou T3) antes dessa resposta; sem nenhum, fica no próprio envio respondido
   SELECT t.contato, COALESCE(e.wamid, t.wamid_resposta) AS wamid
