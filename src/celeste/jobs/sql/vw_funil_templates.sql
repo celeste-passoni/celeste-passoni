@@ -99,16 +99,36 @@ primeira_resp AS (
   FROM resp WHERE wamid IS NOT NULL
   GROUP BY wamid
 ),
+agend_celeste AS (   -- 09/12/2026: agendamentos que a própria Celeste registrou (número do agendamento no TI Saúde)
+  SELECT id_agendamento_tisaude AS id_agendamento, CAST(contato AS STRING) AS contato, agendado_em,
+    SAFE.PARSE_DATE('%Y-%m-%d', JSON_VALUE(agendamento, '$.data')) AS data_consulta
+  FROM `vertical-theory-489419-a7.ia_atendimento.conversas`
+  WHERE id_agendamento_tisaude IS NOT NULL AND agendado_em IS NOT NULL AND NOT COALESCE(teste, FALSE)
+  QUALIFY ROW_NUMBER() OVER (PARTITION BY id_agendamento_tisaude ORDER BY agendado_em DESC) = 1
+),
+leitura_tisaude AS (   -- hora da última leitura do TI Saúde na base da clínica (~20h30)
+  SELECT TIMESTAMP(MAX(data_atualizacao), 'America/Sao_Paulo') AS em FROM `vertical-theory-489419-a7.gold.atendimentos`
+),
 marc AS (
+  -- 09/12/2026 (clínica): a base do TI Saúde é lida ~20h30; o que a Celeste marca depois só entra na leitura seguinte.
+  -- (1) da base: o contato vem do celular do cadastro ou, sem ele (paciente cadastrado depois da leitura), do registro da Celeste
+  --     pelo número do agendamento; (2) marcado pela Celeste DEPOIS da última leitura e ainda fora da base: vale o registro dela
+  --     até a leitura seguinte (aí a base assume; status e cancelamento vêm da base). Comparecimento e venda só pela base.
   SELECT
-    CONCAT('55', REGEXP_REPLACE(CAST(a.celular_sem_ddd AS STRING), r'[^0-9]', '')) AS contato,
+    COALESCE(CONCAT('55', NULLIF(REGEXP_REPLACE(CAST(a.celular_sem_ddd AS STRING), r'[^0-9]', ''), '')), ac.contato) AS contato,
     COALESCE(a.marcacao_hora, TIMESTAMP(DATETIME(DATE(a.marcacao), TIME '23:59:59'), 'America/Sao_Paulo')) AS marcado_em,
     DATE(a.marcacao) AS data_marcacao, DATE(a.data) AS data_consulta, a.status
   FROM `vertical-theory-489419-a7.gold.atendimentos` a
+  LEFT JOIN agend_celeste ac ON ac.id_agendamento = a.id
   WHERE UPPER(a.marcadopor) = 'CELESTE MARIA'
     AND DATE(a.marcacao) >= DATE '2026-10-28'
     AND a.tipo_procedimento IS DISTINCT FROM 'PC - AVALIAÇÃO'
     AND DATE(a.marcacao) <= CURRENT_DATE('America/Sao_Paulo')   -- até hoje (08/12/2026)
+  UNION ALL
+  SELECT ac.contato, ac.agendado_em, DATE(ac.agendado_em, 'America/Sao_Paulo'), ac.data_consulta, CAST(NULL AS INT64)
+  FROM agend_celeste ac
+  WHERE ac.agendado_em > (SELECT em FROM leitura_tisaude)
+    AND ac.id_agendamento NOT IN (SELECT id FROM `vertical-theory-489419-a7.gold.atendimentos` WHERE id IS NOT NULL)
 ),
 marc_lead AS (
   SELECT contato,
