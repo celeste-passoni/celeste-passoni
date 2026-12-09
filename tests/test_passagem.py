@@ -619,3 +619,14 @@ def test_numero_da_equipe_nunca_e_abordado_nem_puxado():
     assert not canal.nunca_atender("5511999405671")
     av = passagem.avaliar({"celular": "5511980567117"}, datetime.now(timezone.utc), mz=None, ts=None, agendados=None, cliente=None)
     assert av.acao == "pular" and av.motivo == "nunca_atender"
+
+
+def test_mensagem_com_o_usuario_da_celeste_nao_conta_como_atendente():
+    """09/12/2026: a Celeste é Responsável no MarketZap; o que sai com o usuário dela não é a equipe escrevendo."""
+    from celeste.ferramentas.canal import usuario_celeste
+    msgs = [{"id": 1, "created_at": "2026-12-09T10:00:00.000Z", "message": "Oi", "sent_by_operator": 1, "sent_by_auto": 0,
+             "user_id": usuario_celeste()},
+            {"id": 2, "created_at": "2026-12-09T10:01:00.000Z", "message": "Oi, aqui é a recepção", "sent_by_operator": 1,
+             "sent_by_auto": 0, "user_id": 555}]
+    quem = [m["quem"] for m in passagem.normalizar(msgs)]
+    assert quem == ["automatica", "atendente"]

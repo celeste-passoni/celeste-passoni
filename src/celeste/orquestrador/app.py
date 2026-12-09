@@ -966,6 +966,11 @@ def _bloqueio_mktzap(ref, conv: dict, mt) -> dict | None:
         ref.set({"pendente_resposta": False, "mktzap_bloqueio": motivo, "mktzap_bloqueio_em": datetime.now(timezone.utc)}, merge=True)
         log.warning("conversa %s sem resposta: %s", conv.get("id"), motivo)
         return {"ok": True, "ignorado": f"MarketZap: {motivo}"}
+    if hasattr(mt, "assumir_responsavel"):
+        try:   # 09/12/2026 (clínica): a Celeste aparece como Responsável do atendimento dela no MarketZap
+            mt.assumir_responsavel()
+        except Exception as e:   # noqa: BLE001  (não impede a resposta)
+            log.warning("conversa %s: falha ao colocar a Celeste como responsável: %s", conv.get("id"), str(e)[:160])
     campos = mt.campos_conversa()
     conv.update(campos)
     ref.set(campos, merge=True)

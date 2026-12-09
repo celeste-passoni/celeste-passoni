@@ -63,6 +63,15 @@ def _json(v: Any) -> Any:
         return v
 
 
+def _da_celeste(user_id) -> bool:
+    """09/12/2026: com a Celeste como Responsável, o que sai em nome do usuário dela não é mensagem de atendente."""
+    from celeste.ferramentas import canal as _canal
+    try:
+        return int(user_id) == _canal.usuario_celeste()
+    except (TypeError, ValueError):
+        return False
+
+
 def normalizar(mensagens: list[dict]) -> list[dict]:
     """Mensagens do MarketZap → [{id, em, quem, tipo, texto}], em ordem. quem = lead | atendente | automatica
     (automática = robô de entrada, template de campanha ou a própria Celeste: saiu sem usuário)."""
@@ -87,7 +96,7 @@ def normalizar(mensagens: list[dict]) -> list[dict]:
             continue
         if not m.get("sent_by_operator"):
             quem = "lead"
-        elif m.get("sent_by_auto") or not m.get("user_id"):
+        elif m.get("sent_by_auto") or not m.get("user_id") or _da_celeste(m.get("user_id")):
             quem = "automatica"
         else:
             quem = "atendente"

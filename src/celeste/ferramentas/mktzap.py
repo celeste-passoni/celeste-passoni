@@ -164,6 +164,11 @@ class MktZap:
     def mudar_setor(self, protocolo: str, setor_id: int) -> dict:
         return self._req("PUT", f"/company/{self.empresa}/history/sector-change", json={"protocol": str(protocolo), "sector_id": int(setor_id)})
 
+    def transferir_operador(self, protocolo: str, para_usuario: int, por_usuario: int) -> dict:
+        """Coloca um usuário do MarketZap como responsável (operador) do atendimento."""
+        return self._req("POST", f"/company/{self.empresa}/history/transfer-operator",
+                         json={"protocol": str(protocolo), "transfered_by_user": int(por_usuario), "transfered_to_user": int(para_usuario)})
+
     def tirar_do_automatico(self, protocolo: str) -> dict:
         """Sem operador: o atendimento segue a distribuição da empresa no setor em que estiver."""
         return self._req("POST", f"/company/{self.empresa}/history/transfer-no-operator", json={"protocol": str(protocolo)})

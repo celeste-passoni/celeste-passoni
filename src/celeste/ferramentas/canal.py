@@ -33,6 +33,17 @@ def cfg() -> dict:
     return config.parametros()["mktzap"]
 
 
+def usuario_celeste() -> int:
+    """Usuário "Celeste" do MarketZap (o mesmo que assina o fechamento do opt-out)."""
+    c = cfg()
+    return int(c.get("usuario_celeste_id") or (c.get("finalizar_opt_out") or {}).get("usuario_id") or 0)
+
+
+def responsavel_ativo() -> bool:
+    """09/12/2026 (clínica): a Celeste aparece como Responsável nos atendimentos dela."""
+    return bool(cfg().get("celeste_responsavel"))
+
+
 def nunca_atender(telefone: str) -> bool:
     """09/12/2026 (clínica): números da equipe que a Celeste nunca atende nem puxa no número oficial (mktzap.nunca_atender)."""
     bloqueados = {re.sub(r"\D", "", str(x))[-11:] for x in (cfg().get("nunca_atender") or [])}
@@ -222,16 +233,41 @@ class CanalMktZap:
 
     def liberar_operador(self) -> None:
         """Atendimento no setor da Celeste ainda com uma atendente: tira a atendente (decisão do usuário, 25/11/2026). Sempre DEPOIS
-        de mover para o setor da Celeste, que não tem pessoas: assim a distribuição do MarketZap não entrega o lead a ninguém."""
+        de mover para o setor da Celeste, que não tem pessoas: assim a distribuição do MarketZap não entrega o lead a ninguém.
+        09/12/2026 (clínica): com `mktzap.celeste_responsavel`, a Celeste fica como Responsável do atendimento no lugar de ninguém."""
         h = self.atendimento
-        if not h or not self.mover_setor or not h.get("operator_assigned_id"):
+        if not h or not self.mover_setor:
             return
         if int(h.get("sector_id") or 0) != int(cfg()["setor_celeste_id"]):
             return
+        celeste = usuario_celeste()
+        atual = h.get("operator_assigned_id")
+        if celeste and responsavel_ativo():
+            if atual and int(atual) == celeste:
+                return
+            self.mz.transferir_operador(h["protocol"], celeste, celeste)
+            if atual:
+                self.operador_removido = atual
+                log.warning("atendimento %s estava com o operador %s; passou para a Celeste", h.get("protocol"), atual)
+            h["operator_assigned_id"] = celeste
+            return
+        if not atual:
+            return
         self.mz.tirar_do_automatico(h["protocol"])
-        self.operador_removido = h.get("operator_assigned_id")
+        self.operador_removido = atual
         log.warning("atendimento %s estava com o operador %s; liberado para a Celeste", h.get("protocol"), self.operador_removido)
         h["operator_assigned_id"] = None
+
+    def assumir_responsavel(self) -> None:
+        """09/12/2026: atendimento no setor da Celeste SEM responsável ganha a Celeste como Responsável. Nunca tira uma pessoa."""
+        h = self.atendimento
+        celeste = usuario_celeste()
+        if not h or not self.mover_setor or not celeste or not responsavel_ativo() or h.get("operator_assigned_id"):
+            return
+        if int(h.get("sector_id") or 0) != int(cfg()["setor_celeste_id"]):
+            return
+        self.mz.transferir_operador(h["protocol"], celeste, celeste)
+        h["operator_assigned_id"] = celeste
 
     def trazer_para_celeste(self) -> bool:
         """Atendimento aberto que está em outro setor vem para o da Celeste, sem operador (03/12/2026: só conversa de TESTE que
@@ -240,6 +276,7 @@ class CanalMktZap:
             return False
         self.garantir_setor_celeste()
         self.liberar_operador()
+        self.assumir_responsavel()
         return int(self.atendimento.get("sector_id") or 0) == int(cfg()["setor_celeste_id"])
 
     def passar_para_equipe(self, telefone: str) -> dict:
@@ -262,7 +299,8 @@ class CanalMktZap:
         h = self.atendimento or self.localizar_atendimento(telefone)
         if h is None:
             raise MktZapErro("sem atendimento aberto para finalizar")
-        if int(h.get("sector_id") or 0) != int(cfg()["setor_celeste_id"]) or h.get("operator_assigned_id"):
+        operador = h.get("operator_assigned_id")
+        if int(h.get("sector_id") or 0) != int(cfg()["setor_celeste_id"]) or (operador and int(operador) != usuario_celeste()):
             raise MktZapErro(f"atendimento no setor {h.get('sector_id')} (atendente {h.get('operator_assigned_id')}): não é da Celeste, não finalizado")
         self.mz.finalizar_atendimento(h["protocol"], status_id, usuario_id)
         return {"protocolo": h["protocol"], "status_id": int(status_id)}
@@ -374,4 +412,5 @@ class CanalMktZap:
         else:
             self.garantir_setor_celeste()
             self.liberar_operador()
+            self.assumir_responsavel()
         return self._novo_id()

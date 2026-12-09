@@ -150,6 +150,13 @@ class MZ:
     def tirar_do_automatico(self, protocolo):
         self.chamadas.append(("sem_operador", protocolo)); return {"success": True}
 
+    def transferir_operador(self, protocolo, para_usuario, por_usuario):
+        self.chamadas.append(("responsavel", protocolo, para_usuario))
+        for h in self.lista:
+            if h["protocol"] == protocolo:
+                h["operator_assigned_id"] = para_usuario
+        return {"success": True}
+
     def finalizar_atendimento(self, protocolo, status_id, usuario_id):
         self.chamadas.append(("finalizar", protocolo, status_id, usuario_id)); return {"success": True}
 
@@ -544,7 +551,12 @@ def test_envio_de_teste_nao_move_setor_sem_aviso_e_le_o_texto_do_template():
     assert not any(c[0] == "setor" for c in mz.chamadas) and cz.campos_conversa()["mktzap_setor_id"] == 32139
 
 
-def test_template_em_atendimento_de_atendente_vai_para_a_celeste_sem_operador():
+@pytest.fixture
+def sem_responsavel(monkeypatch):
+    monkeypatch.setitem(config.parametros()["mktzap"], "celeste_responsavel", False)
+
+
+def test_template_em_atendimento_de_atendente_vai_para_a_celeste_sem_operador(sem_responsavel):
     """Teste real de 25/11/2026: atendimento aberto desde 06/11 com atendente da recepção voltou ao setor dela quando o lead respondeu."""
     mz = MZ([_atendimento(10, setor=32139, operador=555)])
     cz = _canal(mz)
@@ -555,16 +567,60 @@ def test_template_em_atendimento_de_atendente_vai_para_a_celeste_sem_operador():
     assert campos["mktzap_operador_removido"] == 555 and campos["mktzap_setor_movido_de"] == 32139
 
 
-def test_template_que_o_mktzap_ja_moveu_mas_com_atendente_tira_a_atendente():
+def test_template_que_o_mktzap_ja_moveu_mas_com_atendente_tira_a_atendente(sem_responsavel):
     mz = MZ([_atendimento(10, setor=SETOR_CELESTE, operador=555)])   # o sector_id do send-hsm já moveu; a atendente ficou
     _canal(mz).enviar_template("5511999990000", "resgate_queda_3cm_v2", ["Ana"])
     assert [c for c in mz.chamadas if c[0] in ("setor", "sem_operador")] == [("sem_operador", "1-10")]
 
 
-def test_template_sem_atendente_nao_mexe_no_operador():
+def test_template_sem_atendente_nao_mexe_no_operador(sem_responsavel):
     mz = MZ([_atendimento(10)])
     _canal(mz).enviar_template("5511999990000", "resgate_queda_3cm_v2", ["Ana"])
     assert not any(c[0] == "sem_operador" for c in mz.chamadas)
+
+
+def test_template_poe_a_celeste_como_responsavel():
+    """09/12/2026 (clínica): a Celeste aparece como Responsável nos atendimentos dela."""
+    from celeste.ferramentas.canal import usuario_celeste
+    mz = MZ([_atendimento(10, setor=SETOR_CELESTE)])
+    _canal(mz).enviar_template("5511999990000", "resgate_queda_3cm_v2", ["Ana"])
+    assert [c for c in mz.chamadas if c[0] in ("sem_operador", "responsavel")] == [("responsavel", "1-10", usuario_celeste())]
+
+
+def test_template_com_atendente_passa_para_a_celeste_e_anota_quem_saiu():
+    from celeste.ferramentas.canal import usuario_celeste
+    mz = MZ([_atendimento(10, setor=32139, operador=555)])
+    cz = _canal(mz)
+    cz.enviar_template("5511999990000", "resgate_queda_3cm_v2", ["Ana"])
+    acoes = [c for c in mz.chamadas if c[0] in ("setor", "sem_operador", "responsavel")]
+    assert acoes == [("setor", "1-10", SETOR_CELESTE), ("responsavel", "1-10", usuario_celeste())]
+    assert cz.campos_conversa()["mktzap_operador_removido"] == 555
+
+
+def test_atendimento_que_ja_e_da_celeste_nao_e_transferido_de_novo():
+    from celeste.ferramentas.canal import usuario_celeste
+    mz = MZ([_atendimento(10, setor=SETOR_CELESTE, operador=usuario_celeste())])
+    cz = _canal(mz)
+    cz.enviar_template("5511999990000", "resgate_queda_3cm_v2", ["Ana"])
+    assert not any(c[0] in ("sem_operador", "responsavel") for c in mz.chamadas)
+
+
+def test_assumir_responsavel_nunca_tira_uma_pessoa_nem_mexe_fora_do_setor():
+    mz = MZ([_atendimento(10, setor=SETOR_CELESTE, operador=555), _atendimento(11, setor=32139)])
+    for h in mz.lista:
+        cz = _canal(mz)
+        cz.atendimento = h
+        cz.assumir_responsavel()
+    assert not any(c[0] == "responsavel" for c in mz.chamadas)
+
+
+def test_finalizar_aceita_atendimento_com_a_celeste_de_responsavel():
+    from celeste.ferramentas.canal import usuario_celeste
+    mz = MZ([_atendimento(10, setor=SETOR_CELESTE, operador=usuario_celeste())])
+    cz = _canal(mz)
+    cz.atendimento = mz.lista[0]
+    cz.finalizar("5511999990000", 61827, usuario_celeste())
+    assert ("finalizar", "1-10", 61827, usuario_celeste()) in mz.chamadas
 
 
 def test_texto_curto_sai_inteiro():
