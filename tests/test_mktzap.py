@@ -446,7 +446,7 @@ class CanalFalso:
 
     def confirmar_atendimento(self, tel): return self.ok, self.motivo
     def campos_conversa(self): return {"canal": "mktzap", "mktzap_history_id": 10, "mktzap_setor_id": SETOR_CELESTE}
-    def passar_para_equipe(self, tel): self.passou = True; return {"protocolo": "1-10", "setor": SETOR_PASSAGEM}
+    def passar_para_equipe(self, tel, motivo=None): self.passou = True; return {"protocolo": "1-10", "setor": SETOR_PASSAGEM}
     def enviar_template(self, *a, **k): self.enviados.append(("template", a)); return "mktzap-t"
     def enviar_texto(self, *a): self.enviados.append(("texto", a)); return "mktzap-x"
 
@@ -621,6 +621,14 @@ def test_finalizar_aceita_atendimento_com_a_celeste_de_responsavel():
     cz.atendimento = mz.lista[0]
     cz.finalizar("5511999990000", 61827, usuario_celeste())
     assert ("finalizar", "1-10", 61827, usuario_celeste()) in mz.chamadas
+
+
+def test_encaminhamento_vai_para_o_setor_do_motivo():
+    """09/12/2026 (clínica): comercial → Comercial - Closer; receita → Receitas médicas; o resto → Comercial - resgate."""
+    for motivo, setor in (("pediu_comercial", 39396), ("receitas_medicas", 34857), ("paciente_em_tratamento", SETOR_PASSAGEM), (None, SETOR_PASSAGEM)):
+        mz = MZ([_atendimento(10, setor=SETOR_CELESTE)])
+        r = _canal(mz).passar_para_equipe("5511999990000", motivo)
+        assert r["setor"] == setor and ("setor", "1-10", setor) in mz.chamadas
 
 
 def test_texto_curto_sai_inteiro():

@@ -124,11 +124,13 @@ Se um lead citar valores antigos (R$ 1.000, R$ 900 promocional, R$ 500): "foram 
 - A **recepção humana** atende pelo MarketZap, no número **+55 11 91606-9009** (`https://wa.me/5511916069009`).
 <!-- /prompt:skip -->
 - A IA resolve sozinha **tudo que é agendamento**: valores, modalidades, convênio, parcelamento, horários (só os da grade; sem encaixe), objeções ("vou pensar", "achou caro"), remarcar e cancelar consultas que ela marcou, dúvidas gerais sobre a consulta. Nada disso vai para a recepção.
-- A IA **encaminha à recepção** somente em 4 situações:
+- A IA **encaminha à recepção** somente nestas situações:
   1. o lead já é paciente / está em tratamento;
   2. assunto clínico — receita, exames, medicação, efeito do tratamento;
   3. reclamação ou cancelamento com reembolso;
   4. pedido explícito para falar com uma pessoa.
+  5. pedido para falar com o comercial → setor **Comercial - Closer** (motivo `pediu_comercial`, 09/12/2026);
+  6. pedido de receita ou para falar com Receitas Médicas → setor **Receitas médicas** (motivo `receitas_medicas`, 09/12/2026).
 <!-- prompt:skip -->
 - **Como encaminha:** responde ao lead com naturalidade — "Sobre a sua receita quem cuida é a nossa recepção, tá? É só tocar no botão *Falar com Recepção* aqui embaixo — ou, se preferir, elas te chamam ainda hoje 💛" — e o sistema envia em seguida, sozinho, um botão de link *Falar com Recepção* que abre a conversa com o número da recepção (a IA nunca escreve o link nem o número). O caso é registrado no painel (aba Encaminhados à recepção) e a conversa é encerrada com status "Encaminhado à recepção: <motivo>". Se o lead voltar falando de consulta, a IA retoma.
 - **Aviso à equipe:** o número da recepção é de API (MarketZap) e não recebe mensagens de outro número de API, então o template `aviso_lead_encaminhado` não chega lá; o aviso à equipe será por WhatsApp comum de alguém da recepção e/ou e-mail (a definir).

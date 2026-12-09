@@ -546,6 +546,9 @@ mktzap:
   broker_phone: "5511916069009"
   phone_number_id: "658241090708883"    # número oficial na Meta (o webhook chega com este id)
   setor_celeste_id: 40523               # "Celeste Maria | IA": todo template da Celeste abre (ou move) o atendimento para cá
+  setor_por_motivo:                     # 09/12/2026 (clínica): o encaminhamento vai para o setor do assunto; os outros motivos vão para setor_passagem_id
+    pediu_comercial: 39396              # "Comercial - Closer": lead pediu para falar com o comercial
+    receitas_medicas: 34857             # "Receitas médicas": lead pediu receita / falar com Receitas Médicas
   setor_passagem_id: 38306              # "Comercial - resgate": para onde vai o lead quando a Celeste passa para a equipe
   setores_protegidos: [34184, 32140]    # 08/12/2026 (clínica): "Médicos" e "Gerência". A Celeste nunca tira atendimento daqui (passagem, template, lead que volta)
   atendimento_automatico: true          # is_auto no send-hsm: o atendimento fica sem operador (confirmar no 1º teste)

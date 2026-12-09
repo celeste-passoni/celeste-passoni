@@ -279,12 +279,13 @@ class CanalMktZap:
         self.assumir_responsavel()
         return int(self.atendimento.get("sector_id") or 0) == int(cfg()["setor_celeste_id"])
 
-    def passar_para_equipe(self, telefone: str) -> dict:
-        """Lead encaminhado: vai para o setor de passagem e sai do modo automático (entra na distribuição da equipe)."""
+    def passar_para_equipe(self, telefone: str, motivo: Optional[str] = None) -> dict:
+        """Lead encaminhado: vai para o setor do motivo (`mktzap.setor_por_motivo`, 09/12/2026) ou o de passagem, e sai do modo
+        automático (entra na distribuição da equipe)."""
         h = self.atendimento or self.localizar_atendimento(telefone)
         if h is None:
             raise MktZapErro("sem atendimento aberto para transferir")
-        setor = int(cfg()["setor_passagem_id"])
+        setor = int((cfg().get("setor_por_motivo") or {}).get(motivo or "") or cfg()["setor_passagem_id"])
         self.mz.mudar_setor(h["protocol"], setor)
         h["sector_id"] = setor
         try:

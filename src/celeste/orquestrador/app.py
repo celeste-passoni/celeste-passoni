@@ -981,7 +981,7 @@ def _passar_para_equipe_mktzap(ref, conv: dict, mt) -> None:
     """Lead encaminhado no MarketZap: atendimento vai para o setor de passagem (Comercial - resgate) e entra na distribuição."""
     agora = datetime.now(timezone.utc)
     try:
-        r = mt.passar_para_equipe(destino(conv))
+        r = mt.passar_para_equipe(destino(conv), conv.get("motivo_encaminhamento"))
     except Exception as e:   # noqa: BLE001
         log.error("passagem para a equipe no MarketZap falhou (conversa %s): %s", conv.get("id"), e)
         ref.set({"revisar": True, "revisar_motivo": f"passagem no MarketZap falhou: {str(e)[:160]}"}, merge=True)
