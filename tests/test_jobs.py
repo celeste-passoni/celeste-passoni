@@ -201,6 +201,37 @@ def test_rotinas_consulta_decidir_e_parametros():
     assert "HOJE às 14h" in rc.renderizar("CHOJ", base)
 
 
+def test_lembretes_do_cadastro_30min_30min_3h_e_manha_seguinte():
+    """09/12/2026 (clínica): quem deve os dados do pré-cadastro: 30 min, +30 min, +3 h e na manhã seguinte."""
+    from datetime import datetime, timedelta, timezone
+    from celeste.jobs import lembretes
+    from celeste.orquestrador import lembretes_texto
+    agora = datetime(2026, 12, 9, 17, 0, tzinfo=timezone.utc)   # 14h em São Paulo
+    pedido = "Por gentileza, poderia me informar os dados abaixo para realizarmos o seu pré-cadastro e reservar o horário?"
+    base = {"frente": "leads_perdidos", "aberta": True, "modo": "ia", "status": "Em conversa", "lembretes_enviados": 0,
+            "ultima": {"direcao": "celeste", "tipo": "text", "texto": pedido, "em": agora - timedelta(minutes=35)},
+            "janela_24h_ate": agora + timedelta(hours=20), "ultima_msg_lead_em": agora - timedelta(minutes=40),
+            "primeira_msg_celeste_em": agora - timedelta(hours=1)}
+    el = lambda **k: lembretes.elegivel(dict(base, **k), agora)[0]
+    assert el()                                                                                   # 1º aos 30 min (geral seria 2 h)
+    assert not el(ultima=dict(base["ultima"], em=agora - timedelta(minutes=20)))
+    um = {"lembretes_enviados": 1, "lembrete_etapa": "cadastro", "ultima": dict(base["ultima"], texto="lembrete", em=agora - timedelta(minutes=31))}
+    assert el(**um, ultimo_lembrete_em=agora - timedelta(minutes=31))                             # 2º: 30 min depois do 1º
+    assert not el(**um, ultimo_lembrete_em=agora - timedelta(minutes=20))
+    dois = dict(um, lembretes_enviados=2)
+    assert not el(**dois, ultimo_lembrete_em=agora - timedelta(hours=2))                          # 3º: 3 h depois do 2º
+    assert el(**dois, ultimo_lembrete_em=agora - timedelta(hours=3, minutes=1))
+    tres = dict(um, lembretes_enviados=3)
+    assert not el(**tres, ultimo_lembrete_em=agora - timedelta(hours=4))                          # mesmo dia: espera a manhã
+    manha = datetime(2026, 12, 10, 12, 10, tzinfo=timezone.utc)                                   # 09h10 em São Paulo do dia seguinte
+    c4 = dict(base, **tres, ultimo_lembrete_em=datetime(2026, 12, 9, 21, 0, tzinfo=timezone.utc))
+    assert lembretes.elegivel(c4, manha)[0]
+    assert not lembretes.elegivel(c4, manha + timedelta(hours=4))[0]                               # 13h: passou da manhã
+    assert not lembretes.elegivel(dict(c4, janela_24h_ate=manha - timedelta(minutes=1)), manha)[0]  # janela fechada
+    assert not lembretes.elegivel(dict(c4, lembretes_enviados=4), manha)[0]                       # no máximo 4
+    assert lembretes_texto.texto_lembrete(dict(c4, nome="Ana Souza"), 4).startswith("Bom dia")
+
+
 def test_lembretes_elegibilidade():
     from datetime import datetime, timedelta, timezone
     from celeste.jobs import lembretes

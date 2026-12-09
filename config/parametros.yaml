@@ -660,6 +660,11 @@ lembretes:
   intervalo_entre_lembretes_min: 180   # 2º lembrete: 3 h depois do 1º
   max_por_conversa: 2                  # por fio: o contador zera quando o lead responde
   so_dentro_janela_24h: true           # texto livre só até 24 h da última msg do lead; depois, só template
+  cadastro:                            # 09/12/2026 (clínica): quem está devendo os dados do pré-cadastro recebe mais lembretes, mais cedo
+    ativo: true                        # (dados desde nov/2026: 10 de 13 mandaram os dados em até 30 min; quem passa disso quase não volta)
+    primeiro_min: 30                   # 1º: 30 min depois do pedido de dados sem resposta
+    intervalos_min: [30, 180]          # 2º: 30 min depois do 1º · 3º: 3 h depois do 2º
+    horas_manha: [8, 9, 10, 11]        # 4º: na manhã seguinte ao 3º, se a janela de 24 h ainda estiver aberta
   por_template:                        # 09/11/2026 (clínica): conversa em aberto parada fora da janela de 24 h recebe UM template; sem resposta, fecha
     ativo: true                        # ligado em 09/11/2026 (template aprovado pela Meta; clínica aprovou a lista dos 20 pendentes)
     codigo: TL                         # templates_texto: retomada_conversa_em_aberto (UTILITY, Meta id 1693036058852742)

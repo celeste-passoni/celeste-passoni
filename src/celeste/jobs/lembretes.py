@@ -20,6 +20,7 @@ from google.oauth2 import id_token
 from celeste.comum import config, nomes
 from celeste.ferramentas import canal, meta
 from celeste.jobs import disparos, templates_texto
+from celeste.orquestrador import lembretes_texto
 
 log = logging.getLogger(__name__)
 FUSO = ZoneInfo(config.FUSO)
@@ -64,13 +65,19 @@ def elegivel(conv: dict, agora: datetime) -> tuple[bool, str]:
     if ultima.get("tipo") == "interactive":
         return False, "última foi orientação"
     em = ultima.get("em")
-    if not em or (agora - em) < timedelta(minutes=int(c.get("minimo_sem_resposta_min", 60))):
-        return False, "ainda dentro do tempo mínimo"
-    if int(conv.get("lembretes_enviados") or 0) >= int(c.get("max_por_conversa", 2)):
-        return False, "máximo de lembretes atingido"
-    ult_lemb = conv.get("ultimo_lembrete_em")
-    if ult_lemb and (agora - ult_lemb) < timedelta(minutes=int(c.get("intervalo_entre_lembretes_min", 180))):
-        return False, "ainda dentro do intervalo entre lembretes"
+    cad = c.get("cadastro") or {}
+    if cad.get("ativo") and lembretes_texto.etapa(conv) == "cadastro":
+        ok, motivo = _ritmo_cadastro(conv, agora, em, cad)
+        if not ok:
+            return False, motivo
+    else:
+        if not em or (agora - em) < timedelta(minutes=int(c.get("minimo_sem_resposta_min", 60))):
+            return False, "ainda dentro do tempo mínimo"
+        if int(conv.get("lembretes_enviados") or 0) >= int(c.get("max_por_conversa", 2)):
+            return False, "máximo de lembretes atingido"
+        ult_lemb = conv.get("ultimo_lembrete_em")
+        if ult_lemb and (agora - ult_lemb) < timedelta(minutes=int(c.get("intervalo_entre_lembretes_min", 180))):
+            return False, "ainda dentro do intervalo entre lembretes"
     if c.get("so_dentro_janela_24h", True):
         janela = conv.get("janela_24h_ate")
         if not janela or janela <= agora:
@@ -79,6 +86,31 @@ def elegivel(conv: dict, agora: datetime) -> tuple[bool, str]:
         return False, "lead nunca respondeu (fica com a esteira de templates)"
     if not (conv.get("primeira_msg_celeste_em") or conv.get("ultimo_template_em")):
         return False, "a Celeste ainda não conversou aqui (só mensagens manuais/automáticas da equipe)"
+    return True, "ok"
+
+
+def _ritmo_cadastro(conv: dict, agora: datetime, em, cad: dict) -> tuple[bool, str]:
+    """09/12/2026 (clínica): lead devendo os dados do pré-cadastro. 1º lembrete 30 min depois do pedido, 2º 30 min depois do 1º,
+    3º 3 h depois do 2º e 4º na manhã seguinte (sempre dentro da janela de 24 h, conferida em `elegivel`)."""
+    n = int(conv.get("lembretes_enviados") or 0)
+    intervalos = [int(x) for x in (cad.get("intervalos_min") or [30, 180])]
+    total = 1 + len(intervalos) + (1 if cad.get("horas_manha") else 0)
+    if n >= min(total, len(lembretes_texto.TEXTOS["cadastro"])):
+        return False, "máximo de lembretes do cadastro atingido"
+    if n == 0:
+        if not em or (agora - em) < timedelta(minutes=int(cad.get("primeiro_min", 30))):
+            return False, "ainda dentro do tempo mínimo (cadastro)"
+        return True, "ok"
+    ult = conv.get("ultimo_lembrete_em")
+    if not ult:
+        return False, "sem registro do último lembrete"
+    if n <= len(intervalos):
+        if (agora - ult) < timedelta(minutes=intervalos[n - 1]):
+            return False, "ainda dentro do intervalo entre lembretes (cadastro)"
+        return True, "ok"
+    local, ult_local = agora.astimezone(FUSO), ult.astimezone(FUSO)   # último: manhã seguinte
+    if local.date() <= ult_local.date() or local.hour not in set(int(h) for h in cad.get("horas_manha") or []):
+        return False, "aguardando a manhã seguinte (cadastro)"
     return True, "ok"
 
 

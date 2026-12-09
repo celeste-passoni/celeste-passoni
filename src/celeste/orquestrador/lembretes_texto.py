@@ -19,7 +19,10 @@ TEXTOS = {
     # Antes: "Olá, gostaria de dar continuidade ao agendamento?"
     "cadastro": ["{nome}, fico no aguardo dos seus dados para fazer a reserva do seu horário! Lembrando que a agenda é bem disputada e, "
                  "a qualquer momento, o horário pode ser reservado por outro paciente.",
-                 "{nome}, aguardo o seu retorno para darmos continuidade no seu agendamento."],
+                 "{nome}, aguardo o seu retorno para darmos continuidade no seu agendamento.",
+                 # 09/12/2026 (clínica): 3º (3 h depois do 2º) e 4º (manhã seguinte) só no cadastro (lembretes.cadastro)
+                 "{nome}, conseguiu separar os seus dados? Assim que me mandar, já deixo o seu horário reservado 💛",
+                 "Bom dia, {nome}! O seu horário ainda está esperando só os seus dados para eu concluir a reserva. Pode me mandar por aqui mesmo 💛"],
     # 11/11/2026 (texto da clínica): o 2º lembrete geral é só o nome com interrogação ("Elaine?"); sem nome, "Olá?".
     # Antes: "{nome}, aqui a Celeste da Passoni Clinic e estou passando para dar continuidade ao seu atendimento" (10/11) e "Oi {nome}, conseguiu verificar?"
     "geral":    ["Aguardo seu retorno, {nome}! 💛", "{nome}?"],
