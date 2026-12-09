@@ -654,7 +654,7 @@ lembretes:
   # Retomada no mesmo dia, no padrão das atendentes de referência: texto FIXO por etapa (src/celeste/orquestrador/lembretes_texto.py),
   # sem modelo (custo zero). Medido nelas: mediana ~5 h após a última msg sem resposta, 25% em até 2 h.
   ativo: true                          # refeito em 09/10/2026; o liga/desliga é o scheduler celeste-lembretes (pausado fora dos testes)
-  horas: [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]   # Cloud Scheduler roda de hora em hora nesses horários (America/Sao_Paulo)
+  horas: [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]   # Cloud Scheduler roda de hora em hora nesses horários (America/Sao_Paulo). 09/12/2026 (clínica): até 21h, por causa da rodada das 20h
   dias_uteis: false                    # 06/11/2026 (clínica): lembretes também no fim de semana
   minimo_sem_resposta_min: 120         # 1º lembrete: 2 h depois da última mensagem da Celeste sem resposta
   intervalo_entre_lembretes_min: 180   # 2º lembrete: 3 h depois do 1º
