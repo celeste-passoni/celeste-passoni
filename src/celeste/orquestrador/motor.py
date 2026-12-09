@@ -40,6 +40,23 @@ def _somar(tot: dict, uso: Any) -> None:
 
 
 import re as _re
+
+
+def _chave_balao(b: str) -> str:
+    return _re.sub(r"[^\w]+", "", b.casefold())
+
+
+def sem_repetidos(baloes: list[str]) -> list[str]:
+    """09/12/2026 (caso final 2513): o modelo escreveu o balão, chamou atualizar_status e repetiu o mesmo texto depois da
+    ferramenta (só sem o emoji); o lead recebeu duas vezes. Balão igual a um anterior (ignorando emoji, pontuação e maiúsculas) sai."""
+    vistos, saida = set(), []
+    for b in baloes:
+        k = _chave_balao(b)
+        if k and k in vistos:
+            continue
+        vistos.add(k)
+        saida.append(b)
+    return saida
 _TRAVESSAO = _re.compile(r"\s*[—–]\s+|\s+-\s+(?=[a-záéíóúâêôãõç])")
 _DOIS_PONTOS = _re.compile(r"([a-záéíóúâêôãõç\)])\s*:\s+([a-záéíóúâêôãõç])")   # letra + ':' + minúscula; preserva horários (10:00), listas e "Endereço: Av."
 
@@ -181,7 +198,7 @@ class Motor:
                     messages.append({"role": "user", "content": "[sistema] Sua resposta anterior continha apenas marcação de ferramenta e não foi enviada ao lead. "
                                                                 "As ferramentas já foram executadas. Escreva agora só as mensagens para o lead."})
                     continue
-                baloes = separar_baloes(texto_acumulado)
+                baloes = sem_repetidos(separar_baloes(texto_acumulado))
                 # 30/11/2026: relatório interno escrito pelo modelo depois das ferramentas (caso final 6775) não vai para o lead
                 internos = [b for b in baloes if saneamento.e_relatorio_interno(b)]
                 if internos:

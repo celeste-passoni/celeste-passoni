@@ -1611,3 +1611,11 @@ def test_conversa_liberada_pela_equipe_ou_indicada(monkeypatch):
     assert orq._liberada({"liberada_pela_equipe": {"em": "x"}})
     assert orq._liberada({"indicado_por": {"conversa_id": "a"}})
     assert not orq._liberada({"frente": "leads_perdidos"})
+
+
+def test_balao_repetido_depois_da_ferramenta_sai():
+    """09/12/2026 (caso final 2513): mesmo texto antes e depois de atualizar_status, só sem o emoji."""
+    a = "Combinado, Lidia! Faz todo o sentido se programar com calma. No comecinho de janeiro te chamo 💛"
+    b = "Combinado, Lidia! Faz todo o sentido se programar com calma. No comecinho de janeiro te chamo"
+    assert motor.sem_repetidos([a, b]) == [a]
+    assert motor.sem_repetidos(["Oi!", "Tudo bem?"]) == ["Oi!", "Tudo bem?"]
