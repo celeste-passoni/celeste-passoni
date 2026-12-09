@@ -71,6 +71,13 @@ def rodar(tabelas: list[str] | None = None) -> dict:
     ds.location = LOCALIZACAO   # mesma região dos datasets da clínica (gold/silver/automacoes), senão a query do funil não consegue cruzar
     bq.create_dataset(ds, exists_ok=True)
     resumo = {}
+    if not tabelas or "status_entrega" in tabelas:
+        try:   # 09/12/2026: status de entrega dos templates enviados pelo MarketZap (antes ficavam "não entregues" no funil)
+            from celeste.jobs import status_mktzap
+            resumo["status_mktzap"] = status_mktzap.atualizar(db)
+        except Exception as e:   # noqa: BLE001  (falha aqui não derruba o espelho)
+            log.exception("status MarketZap: %s", e)
+            resumo["status_mktzap_erro"] = str(e)[:300]
     for tabela, (colecao, grupo) in COLECOES.items():
         if tabelas and tabela not in tabelas:
             continue
