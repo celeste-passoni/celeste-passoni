@@ -279,6 +279,9 @@ def setores_protegidos() -> set[int]:
 def avaliar(lead: dict, agora: datetime, *, mz, ts, agendados: Optional[set[int]], cliente) -> Avaliacao:
     """Primeiro contato da Celeste com um lead no número oficial: aborda? por template ou continuando a conversa?"""
     c = cfg()
+    from celeste.ferramentas import canal as _canal
+    if _canal.nunca_atender(lead.get("celular") or ""):   # 09/12/2026 (clínica): número da equipe, nunca abordar nem puxar
+        return Avaliacao("pular", "nunca_atender")
     if agendados is not None:
         try:
             idp = paciente_agendado(ts, lead["celular"], agendados)

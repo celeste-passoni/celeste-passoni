@@ -563,6 +563,10 @@ mktzap:
     consulta_cancelada_clinica: celeste_11_consulta_cancelada_clinica             # CCAN
   limite_texto: 3900                    # 03/12/2026: o suporte subiu o limite do send-message-waent de 255 para 4000 (testado: 4000 passa, 4096 dá 422); acima disso, mensagens seguidas
   somente_numeros: []                   # 08/12/2026 (clínica): piloto liberado, sem trava (até 08/12 11h: só ["5511999405671"]). 04/12/2026 (clínica): enquanto o MarketZap está em TESTE, a Celeste só atende ESTES números no número oficial (com ou sem template). Os demais, mesmo os de numeros_teste, ficam com a equipe. Lista vazia = sem essa trava
+  nunca_atender: ["5511980567117"]      # 09/12/2026 (clínica, "não é para puxar ela nunca"): equipe. A Celeste nunca responde, nunca abre conversa,
+                                        # nunca move o atendimento nem aborda esses números no número oficial (incidentes Tati 03/12 e 09/12)
+  teste_espontaneo: ["5511999405671"]   # 09/12/2026: só estes números de teste ganham conversa da Celeste quando escrevem "do nada" no número oficial
+                                        # (antes valia a lista numeros_teste inteira, que tem gente da equipe, quando somente_numeros ficou vazio)
   procurar_atendimento_minutos: 30      # janela da busca do atendimento pelo telefone (updatedFrom), quando não há contact_id
   finalizar_opt_out:                    # 08/12/2026 (clínica): lead disse que não quer → a Celeste fecha o atendimento no MarketZap (a caixinha não fica aberta no setor dela)
     ativo: true                         # ligado em 08/12/2026 16h30, depois do teste em atendimentos reais

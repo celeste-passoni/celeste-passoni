@@ -936,6 +936,11 @@ def _bloqueio_mktzap(ref, conv: dict, mt) -> dict | None:
     Devolve o resultado de 'não respondeu' ou None (pode responder; o atendimento atual fica gravado na conversa)."""
     if getattr(mt, "nome", "meta") != "mktzap":
         return None
+    if canal.nunca_atender(conv.get("contato") or "") or canal.nunca_atender(conv.get("wa_id") or ""):   # 09/12/2026: equipe
+        ref.set({"pendente_resposta": False, "modo": "humano", "aberta": False, "mktzap_bloqueio": "número da equipe (mktzap.nunca_atender)",
+                 "mktzap_bloqueio_em": datetime.now(timezone.utc)}, merge=True)
+        log.warning("conversa %s: número da equipe, a Celeste não fala nem mexe no atendimento", conv.get("id"))
+        return {"ok": True, "ignorado": "MarketZap: número da equipe (mktzap.nunca_atender)"}
     so = {str(x) for x in (config.parametros().get("mktzap", {}).get("somente_numeros") or [])}
     if so and str(conv.get("contato") or "") not in so:   # 04/12/2026: MarketZap em teste: fora da lista, a Celeste não fala nem mexe no atendimento
         motivo = "número fora do teste do MarketZap (mktzap.somente_numeros)"

@@ -33,6 +33,13 @@ def cfg() -> dict:
     return config.parametros()["mktzap"]
 
 
+def nunca_atender(telefone: str) -> bool:
+    """09/12/2026 (clínica): números da equipe que a Celeste nunca atende nem puxa no número oficial (mktzap.nunca_atender)."""
+    bloqueados = {re.sub(r"\D", "", str(x))[-11:] for x in (cfg().get("nunca_atender") or [])}
+    digitos = re.sub(r"\D", "", str(telefone or ""))
+    return bool(bloqueados and digitos) and any(re.sub(r"\D", "", n)[-11:] in bloqueados for n in set(telefones.variantes(digitos)) | {digitos})
+
+
 def _tamanho(texto: str) -> int:
     """Tamanho como o MarketZap (JavaScript) conta: unidades UTF-16, então emoji vale 2."""
     return len(texto.encode("utf-16-le")) // 2

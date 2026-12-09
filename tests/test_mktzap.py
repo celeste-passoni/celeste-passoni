@@ -374,9 +374,14 @@ def test_gateway_reabre_a_conversa_do_lead_que_continua_na_base_da_celeste(gw):
         assert gw.agendados == [] and gw.db.store["conversas"]["c1"]["aberta"] is False
 
 
-def test_gateway_numero_de_teste_escrevendo_do_nada_abre_conversa_de_teste_no_oficial(gw):
-    """03/12/2026: número de teste não precisa de template para a Celeste responder no número oficial."""
-    gw.db.store["config"] = {"atendimento": {"numeros_teste": ["5511999990000"]}}
+def test_gateway_numero_de_teste_escrevendo_do_nada_abre_conversa_de_teste_no_oficial(gw, monkeypatch):
+    """03/12/2026: número de teste não precisa de template para a Celeste responder no número oficial.
+    09/12/2026 (incidente Tati): só os de mktzap.teste_espontaneo; o resto de numeros_teste (equipe) fica com o MarketZap."""
+    from celeste.comum import config
+    gw.db.store["config"] = {"atendimento": {"numeros_teste": ["5511999990000", "5511977776666"]}}
+    gw._processar(_ev(NUM_OFICIAL, de="5511977776666", wamid="wamid.equipe"))   # teste da equipe, fora de teste_espontaneo: nada
+    assert gw.db.store.get("conversas", {}) == {} and gw.agendados == []
+    monkeypatch.setitem(config.parametros()["mktzap"], "teste_espontaneo", ["5511999990000"])
     gw._processar(_ev(NUM_OFICIAL))
     (cid, conv), = gw.db.store["conversas"].items()
     assert gw.agendados == [cid] and conv["canal"] == "mktzap" and conv["teste"] is True and conv["frente"] == "leads_perdidos"
@@ -779,3 +784,13 @@ def test_prompt_pede_o_contato_de_quem_vai_chamar_sozinho_e_a_ferramenta_existe(
     s = prompt.camadas_estaveis("leads_perdidos")
     s = s if isinstance(s, str) else " ".join(str(x) for x in s)
     assert "me passa o nome e o WhatsApp dela" in s and "registrar_indicacao" in s
+
+
+def test_gateway_numero_da_equipe_nunca_abre_conversa(gw, monkeypatch):
+    """09/12/2026 (clínica): número em mktzap.nunca_atender não abre conversa, mesmo em teste_espontaneo e numeros_teste."""
+    from celeste.comum import config
+    monkeypatch.setitem(config.parametros()["mktzap"], "teste_espontaneo", ["5511999990000"])
+    monkeypatch.setitem(config.parametros()["mktzap"], "nunca_atender", ["5511999990000"])
+    gw.db.store["config"] = {"atendimento": {"numeros_teste": ["5511999990000"]}}
+    gw._processar(_ev(NUM_OFICIAL))
+    assert gw.db.store.get("conversas", {}) == {} and gw.agendados == []

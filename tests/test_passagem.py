@@ -608,3 +608,14 @@ def test_canal_nunca_move_atendimento_da_caixa_dos_medicos():
         cz.trazer_para_celeste()
     mz.mudar_setor.assert_not_called() and mz.tirar_do_automatico.assert_not_called()
     assert cz.atendimento["sector_id"] == 34184 and cz.atendimento["operator_assigned_id"] == 5
+
+
+def test_numero_da_equipe_nunca_e_abordado_nem_puxado():
+    """09/12/2026 (clínica, incidente Tati): número em mktzap.nunca_atender fica fora de tudo no número oficial."""
+    from datetime import datetime, timezone
+    from celeste.ferramentas import canal
+    from celeste.jobs import passagem
+    assert canal.nunca_atender("5511980567117") and canal.nunca_atender("11980567117")
+    assert not canal.nunca_atender("5511999405671")
+    av = passagem.avaliar({"celular": "5511980567117"}, datetime.now(timezone.utc), mz=None, ts=None, agendados=None, cliente=None)
+    assert av.acao == "pular" and av.motivo == "nunca_atender"
