@@ -1619,3 +1619,17 @@ def test_balao_repetido_depois_da_ferramenta_sai():
     b = "Combinado, Lidia! Faz todo o sentido se programar com calma. No comecinho de janeiro te chamo"
     assert motor.sem_repetidos([a, b]) == [a]
     assert motor.sem_repetidos(["Oi!", "Tudo bem?"]) == ["Oi!", "Tudo bem?"]
+
+
+def test_duas_opcoes_um_horario_cedo_e_um_tarde():
+    """09/12/2026 (caso final 9317): 'de segunda a sexta' → um horário mais cedo e um mais tarde, não 16h e 17h."""
+    dra = [{"data": "2027-01-12", "hora": h} for h in ("16:00", "17:00")] + [{"data": "2027-01-13", "hora": h} for h in ("12:00", "15:00")]
+    out = ferramentas_ia.selecionar_prioridade([("dra_luciana", dra), ("dr_lucas", [])], 2)
+    assert [(h["data"], h["hora"]) for h in out] == [("2027-01-12", "16:00"), ("2027-01-13", "12:00")]
+    mesmo_dia = [{"data": "2027-01-12", "hora": h} for h in ("12:00", "13:00", "17:00")]
+    out = ferramentas_ia.selecionar_prioridade([("dra_luciana", mesmo_dia)], 2)
+    assert [h["hora"] for h in out] == ["12:00", "17:00"]
+    so_tarde = [{"data": "2027-01-12", "hora": h} for h in ("16:00", "17:00")]
+    assert [h["hora"] for h in ferramentas_ia.selecionar_prioridade([("dra_luciana", so_tarde)], 2)] == ["16:00", "17:00"]
+    tres = ferramentas_ia.selecionar_prioridade([("dra_luciana", mesmo_dia)], 3)   # consulta cancelada pela clínica: 3 mais próximos
+    assert [h["hora"] for h in tres] == ["12:00", "13:00", "17:00"]

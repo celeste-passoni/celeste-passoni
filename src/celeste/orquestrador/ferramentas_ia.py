@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import re
 import logging
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable
 
 from celeste.comum import config
@@ -185,7 +185,25 @@ def selecionar_prioridade(por_profissional: list, n: int = 2) -> list:
                 break
         if len(out) >= n:
             break
+    if n != 2 or len(out) < 2 or _turno(out[0]) != _turno(out[1]):
+        return out[:n]
+    # 09/12/2026 (clínica, caso final 9317): 2 opções são uma mais cedo e uma mais tarde, para o lead escolher o turno.
+    # Procura o outro turno no mesmo dia da 1ª opção e, se não houver, nos 7 dias seguintes, com a mesma prioridade.
+    primeira = out[0]
+    limite = (date.fromisoformat(primeira["data"]) + timedelta(days=7)).isoformat()
+    for d in [x for x in datas if primeira["data"] <= x <= limite]:
+        for prof, hs in por_profissional:
+            do_dia = [dict(h, profissional=prof) for h in hs if h["data"] == d]
+            if do_dia:
+                outro = next((h for h in do_dia if _turno(h) != _turno(primeira)), None)
+                if outro:
+                    return sorted([primeira, outro], key=lambda h: (h["data"], h["hora"]))
+                break
     return out[:n]
+
+
+def _turno(h: dict) -> str:
+    return "cedo" if str(h.get("hora", "")) < "14:00" else "tarde"
 
 
 def _consulta_do_proprio_lead(ctx: "Contexto", profissional: str, data: str, hora: str, id_paciente: int) -> dict | None:
