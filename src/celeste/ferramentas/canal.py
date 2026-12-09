@@ -198,6 +198,11 @@ class CanalMktZap:
     def garantir_setor_celeste(self) -> None:
         h = self.atendimento
         alvo = int(cfg()["setor_celeste_id"])
+        protegidos = {int(x) for x in (cfg().get("setores_protegidos") or [])}
+        if h and int(h.get("sector_id") or 0) in protegidos:
+            # 08/12/2026 (clínica): atendimento na caixa dos Médicos ou da Gerência nunca vem para a Celeste (nem por template,
+            # nem quando o lead volta a escrever); a falha deixa o lead para depois, sem mexer no atendimento
+            raise MktZapErro(f"atendimento {h.get('protocol')} está no setor {h.get('sector_id')} (protegido): não movido para a Celeste")
         if h and int(h.get("sector_id") or 0) != alvo:
             if not self.mover_setor:
                 log.warning("atendimento %s está no setor %s (não movido: mover_setor=False)", h.get("protocol"), h.get("sector_id"))

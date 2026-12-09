@@ -544,6 +544,7 @@ mktzap:
   phone_number_id: "658241090708883"    # número oficial na Meta (o webhook chega com este id)
   setor_celeste_id: 40523               # "Celeste Maria | IA": todo template da Celeste abre (ou move) o atendimento para cá
   setor_passagem_id: 38306              # "Comercial - resgate": para onde vai o lead quando a Celeste passa para a equipe
+  setores_protegidos: [34184, 32140]    # 08/12/2026 (clínica): "Médicos" e "Gerência". A Celeste nunca tira atendimento daqui (passagem, template, lead que volta)
   atendimento_automatico: true          # is_auto no send-hsm: o atendimento fica sem operador (confirmar no 1º teste)
   video: "mktzap"                       # 03/12/2026: "mktzap" = vídeo de verdade pelo MarketZap (media.type video, liberado pelo suporte e testado) | "link" = texto com o link do vídeo | "meta" = vídeo direto pela Meta (sem permissão no número oficial)
   templates:                            # nome do template no número antigo → nome no número oficial, quando forem diferentes
@@ -587,6 +588,7 @@ disparos:
     ativa: true
     conferir_tisaude: true              # na hora da rodada: celular com consulta marcada no TI Saúde não é abordado e sai da base
     protecao_ao_vivo_minutos: 30        # alguém (lead ou atendente) escreveu há menos que isto: não corta a conversa; tenta de novo na próxima passada da rodada
+    protecao_equipe_horas: 24           # 08/12/2026 (clínica): alguém da equipe escreveu há menos que isto: a Celeste não assume; o lead fica para as próximas rodadas
     continuar_pelo_contexto: true       # atendimento aberto e janela de 24 h aberta: sem template e sem apresentação, a Celeste continua a conversa da recepção
   retorno_hora_padrao: 10               # 02/11/2026: retorno combinado pedido só com a data ("me chama na terça") sai às 10h (antes: meia-noite)
   intervalo_entre_envios_segundos: [4, 12]            # ritmo humano entre um lead e outro

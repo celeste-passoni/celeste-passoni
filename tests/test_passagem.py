@@ -224,6 +224,7 @@ def test_atendimento_fechado_ou_janela_fechada_entra_por_template():
 
 
 def test_atendimento_aberto_com_janela_aberta_continua_pelo_contexto_sem_template(monkeypatch):
+    monkeypatch.setitem(config.parametros()["disparos"]["passagem"], "protecao_equipe_horas", 1)   # a equipe escreveu há 3 h
     mz = MZ({"id": 10, "closed_at": None, "sector_id": 32139}, [_msg(1, AGORA - timedelta(hours=4), "quanto custa?"),
                                                                  _msg(2, AGORA - timedelta(hours=3), "R$ 800", operador=True, user=7)])
     assert _avaliar(mz).acao == "contexto"
@@ -376,6 +377,7 @@ class CanalRodada:
 
 
 def test_rodada_no_numero_oficial_template_contexto_ao_vivo_e_trava(monkeypatch):
+    monkeypatch.setitem(config.parametros()["disparos"]["passagem"], "protecao_equipe_horas", 1)
     agora = datetime.now(timezone.utc)
     criado = agora - timedelta(days=3)
     def lead(final, **k):
@@ -458,6 +460,7 @@ def test_divisao_do_estoque_na_rodada_pula_os_outros_finais(monkeypatch):
 
 
 def test_ensaio_da_passagem_so_para_o_numero_de_teste_e_sem_gravar_em_leads(monkeypatch):
+    monkeypatch.setitem(config.parametros()["disparos"]["passagem"], "protecao_equipe_horas", 0.5)
     from celeste.jobs import mktzap_teste
     agora = datetime.now(timezone.utc)
     db = DB()
@@ -570,3 +573,38 @@ def test_teto_acumulado_por_rodada_divide_o_dia_entre_11h_e_20h():
     assert disparos.limite_do_dia(d, em(9, 11)) == 822                                      # outro dia: só o limite diário
     assert disparos.limite_do_dia(dict(d, limite_diario=300), em(8, 20)) == 300             # o limite diário continua mandando
     assert disparos.limite_do_dia({k: v for k, v in d.items() if k != "limite_acumulado_por_rodada"}, em(8, 11)) == 822
+
+
+# ----------------------------------------------------------------- 08/12/2026: caixa dos Médicos e equipe recente
+def test_atendimento_na_caixa_dos_medicos_ou_da_gerencia_nunca_e_assumido():
+    """Caso real: a Celeste tirou da caixa dos Médicos uma lead que a Dra. Erica atendia 3 h antes."""
+    msgs = [_msg(1, AGORA - timedelta(days=3), "quanto custa?"), _msg(2, AGORA - timedelta(days=3), "R$ 800", operador=True, user=7)]
+    for setor in (34184, 32140):
+        c = _cliente(SIM)
+        av = _avaliar(MZ({"id": 10, "closed_at": None, "sector_id": setor}, msgs), cliente=c)
+        assert av.acao == "pular" and av.motivo == "setor_protegido" and not av.campos_lead
+        c.messages.create.assert_not_called()                                  # nem gasta a triagem
+    assert _avaliar(MZ({"id": 10, "closed_at": None, "sector_id": 32139}, msgs)).acao != "pular"   # recepção, parada há 3 dias: assume
+
+
+def test_equipe_que_escreveu_nas_ultimas_24h_nao_perde_o_atendimento():
+    caso_ana = [_msg(1, AGORA - timedelta(hours=4), "Esse exame já faz parte da consulta?"),
+                _msg(2, AGORA - timedelta(hours=3, minutes=20), "A tricoscopia já está sim!!", operador=True, user=7)]
+    av = _avaliar(MZ({"id": 10, "closed_at": None, "sector_id": 32139}, caso_ana))
+    assert av.acao == "pular" and av.motivo == "equipe_recente"
+    ontem = [_msg(1, AGORA - timedelta(hours=26), "quanto custa?"), _msg(2, AGORA - timedelta(hours=25), "R$ 800", operador=True, user=7)]
+    assert _avaliar(MZ({"id": 10, "closed_at": None, "sector_id": 32139}, ontem)).acao == "template"   # 25 h: assume (janela fechada)
+    so_o_lead = [_msg(1, AGORA - timedelta(hours=2), "quanto custa?")]                                  # recepção nem respondeu
+    assert _avaliar(MZ({"id": 10, "closed_at": None, "sector_id": 32139}, so_o_lead)).acao == "contexto"
+
+
+def test_canal_nunca_move_atendimento_da_caixa_dos_medicos():
+    from celeste.ferramentas.canal import CanalMktZap
+    from celeste.ferramentas.mktzap import MktZapErro
+    mz = MagicMock()
+    cz = CanalMktZap({"contato": "5511999990000"}, mz=mz)
+    cz.atendimento = {"protocol": "1-10", "sector_id": 34184, "operator_assigned_id": 5}
+    with pytest.raises(MktZapErro):
+        cz.trazer_para_celeste()
+    mz.mudar_setor.assert_not_called() and mz.tirar_do_automatico.assert_not_called()
+    assert cz.atendimento["sector_id"] == 34184 and cz.atendimento["operator_assigned_id"] == 5

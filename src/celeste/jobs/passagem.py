@@ -124,6 +124,15 @@ class Estado:
         u = self.ultima_em
         return u is not None and agora - u < timedelta(minutes=minutos)
 
+    @property
+    def ultima_do_atendente_em(self) -> Optional[datetime]:
+        return next((m["em"] for m in reversed(self.mensagens) if m["quem"] == "atendente"), None)
+
+    def equipe_recente(self, agora: datetime, horas: float = 24) -> bool:
+        """08/12/2026 (clínica): alguém da equipe escreveu nas últimas `horas`: o atendimento é dela, a Celeste não entra."""
+        u = self.ultima_do_atendente_em
+        return horas > 0 and u is not None and agora - u < timedelta(hours=horas)
+
     def teve_atendente(self) -> bool:
         return any(m["quem"] == "atendente" for m in self.mensagens)
 
@@ -262,6 +271,11 @@ class Avaliacao:
     campos_lead: dict = field(default_factory=dict)   # o que gravar em leads/{celular}
 
 
+def setores_protegidos() -> set[int]:
+    """Setores do MarketZap de onde a Celeste nunca tira um atendimento (08/12/2026: Médicos e Gerência)."""
+    return {int(x) for x in (config.parametros().get("mktzap", {}).get("setores_protegidos") or [])}
+
+
 def avaliar(lead: dict, agora: datetime, *, mz, ts, agendados: Optional[set[int]], cliente) -> Avaliacao:
     """Primeiro contato da Celeste com um lead no número oficial: aborda? por template ou continuando a conversa?"""
     c = cfg()
@@ -278,6 +292,13 @@ def avaliar(lead: dict, agora: datetime, *, mz, ts, agendados: Optional[set[int]
     estado = ler_estado(mz, lead)
     if estado.aberto and estado.ao_vivo(agora, float(c.get("protecao_ao_vivo_minutos", 30))):
         return Avaliacao("pular", "ao_vivo", estado)   # conversa em andamento: nem gasta a triagem; tenta na próxima passada da rodada
+    # 08/12/2026 (clínica, caso real): a Celeste tirou da caixa dos Médicos uma lead que a Dra. Erica atendia no mesmo dia (3 h antes).
+    # Atendimento aberto em setor protegido (Médicos, Gerência) nunca é assumido; e se alguém da equipe escreveu nas últimas
+    # `protecao_equipe_horas`, a Celeste não entra (o lead volta a ser avaliado nas próximas rodadas)
+    if estado.aberto and int(estado.atendimento.get("sector_id") or 0) in setores_protegidos():
+        return Avaliacao("pular", "setor_protegido", estado)
+    if estado.equipe_recente(agora, float(c.get("protecao_equipe_horas", 24))):
+        return Avaliacao("pular", "equipe_recente", estado)
     tri = lead.get("triagem")
     campos: dict = {}
     if not triagem_vale(tri, estado):
