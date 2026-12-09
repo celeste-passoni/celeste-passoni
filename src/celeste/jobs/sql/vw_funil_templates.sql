@@ -196,8 +196,28 @@ aguardando AS (
     AND u.contato NOT IN (SELECT contato FROM marc_lead)
     AND DATE_DIFF(CURRENT_DATE('America/Sao_Paulo'), DATE(u.enviado_em, 'America/Sao_Paulo'), DAY) >= prox.prazo_dias   -- até hoje (08/12/2026)
 ),
-interagiu AS (   -- escreveu (texto, áudio, foto ou documento), não só clicou em botão
-  SELECT DISTINCT contato FROM msgs_lead WHERE botao IS NULL AND tipo IN ('text', 'audio', 'image', 'document')
+tl_lead AS (   -- 13/11/2026: primeira resposta escrita (sem botão) de cada lead, e o envio a que ela respondeu
+  SELECT contato, MIN(primeira_resposta_em) AS em,
+    ARRAY_AGG(wamid ORDER BY primeira_resposta_em LIMIT 1)[OFFSET(0)] AS wamid_resposta
+  FROM linhas_envio
+  WHERE primeira_resposta_em IS NOT NULL AND primeiro_botao IS NULL
+  GROUP BY contato
+),
+tl_atrib AS (   -- último envio da esteira (T1, T2 ou T3) antes dessa resposta; sem nenhum, fica no próprio envio respondido
+  SELECT t.contato, COALESCE(e.wamid, t.wamid_resposta) AS wamid
+  FROM tl_lead t
+  LEFT JOIN (
+    SELECT eo.contato, eo.wamid, eo.enviado_em
+    FROM envios_ord eo
+    LEFT JOIN `vertical-theory-489419-a7.ia_atendimento.templates_de_para` dpe ON dpe.codigo = eo.codigo AND dpe.template = eo.template
+    WHERE COALESCE(dpe.etapa, eo.codigo) IN ('T1', 'T2', 'T3')
+  ) e ON e.contato = t.contato AND e.enviado_em <= t.em
+  QUALIFY ROW_NUMBER() OVER (PARTITION BY t.contato ORDER BY e.enviado_em DESC NULLS LAST) = 1
+),
+interagiu AS (   -- 09/12/2026 (clínica): MESMA regra da coluna Texto Livre / 'Com interação' da tabela (tl_atrib), para o
+  -- 'Em conversa - Interagiu' do gráfico bater com ela. Antes: qualquer mensagem escrita, inclusive conversa da recepção copiada
+  -- para a Celeste e mensagem escrita depois de clicar no botão (que a coluna não conta)
+  SELECT DISTINCT contato FROM tl_atrib
 ),
 -- 06/11/2026 (clínica, só na tabela): lead em 'Irá nos retornar' ou 'Agora não' que voltou a mandar mensagem depois desse status
 -- conta como em conversa. Momento do status: 'Agora não' → conversas.agora_nao_em; 'Irá nos retornar' → última chamada da Celeste
@@ -234,24 +254,6 @@ status_lead AS (   -- status do painel (leads.status_ia), com 'Em conversa - Int
     LEFT JOIN status_ia_celeste sic ON sic.conversa_id = ca.conversa_id
     LEFT JOIN ultima_msg_lead uml ON uml.contato = CAST(l.celular AS STRING)
   )
-),
-tl_lead AS (   -- 13/11/2026: primeira resposta escrita (sem botão) de cada lead, e o envio a que ela respondeu
-  SELECT contato, MIN(primeira_resposta_em) AS em,
-    ARRAY_AGG(wamid ORDER BY primeira_resposta_em LIMIT 1)[OFFSET(0)] AS wamid_resposta
-  FROM linhas_envio
-  WHERE primeira_resposta_em IS NOT NULL AND primeiro_botao IS NULL
-  GROUP BY contato
-),
-tl_atrib AS (   -- último envio da esteira (T1, T2 ou T3) antes dessa resposta; sem nenhum, fica no próprio envio respondido
-  SELECT t.contato, COALESCE(e.wamid, t.wamid_resposta) AS wamid
-  FROM tl_lead t
-  LEFT JOIN (
-    SELECT eo.contato, eo.wamid, eo.enviado_em
-    FROM envios_ord eo
-    LEFT JOIN `vertical-theory-489419-a7.ia_atendimento.templates_de_para` dpe ON dpe.codigo = eo.codigo AND dpe.template = eo.template
-    WHERE COALESCE(dpe.etapa, eo.codigo) IN ('T1', 'T2', 'T3')
-  ) e ON e.contato = t.contato AND e.enviado_em <= t.em
-  QUALIFY ROW_NUMBER() OVER (PARTITION BY t.contato ORDER BY e.enviado_em DESC NULLS LAST) = 1
 ),
 em_uso AS (   -- versão em uso de cada etapa (para as linhas sem envio)
   SELECT codigo, template FROM `vertical-theory-489419-a7.ia_atendimento.templates_de_para` WHERE em_uso
