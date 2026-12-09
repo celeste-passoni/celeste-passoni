@@ -131,6 +131,10 @@ def contexto_lead(conversa: dict) -> str:
                       f"Na apresentação, diga que {quem} já tinha falado do caso dela com você, para ela não precisar contar tudo de novo; "
                       "confirme os pontos principais com ela, com naturalidade, e siga o atendimento normal (diagnóstico, valores se ela "
                       "perguntar, agenda). O cadastro e a consulta são DELA, com os dados dela.")
+    if conversa.get("canal") == "mktzap":   # 09/12/2026 (caso final 1482): no número oficial não existe botão da recepção
+        linhas.append("- CANAL: número oficial da clínica (MarketZap). Ao encaminhar à recepção NÃO existe botão 'Falar com Recepção' e o lead "
+                      "não precisa tocar em nada: a recepção assume ESTA conversa. Diga, por exemplo, \"Já passei para a nossa recepção, "
+                      "eles continuam com você por aqui mesmo 💛\". Nunca fale em botão nem em outro número.")
     if conversa.get("origem") == "espontaneo":
         linhas.append("- Origem: espontâneo (o lead escreveu primeiro; nenhum template foi enviado a ele)")
     linhas.extend(_linhas_recepcao(conversa))

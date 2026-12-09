@@ -1633,3 +1633,10 @@ def test_duas_opcoes_um_horario_cedo_e_um_tarde():
     assert [h["hora"] for h in ferramentas_ia.selecionar_prioridade([("dra_luciana", so_tarde)], 2)] == ["16:00", "17:00"]
     tres = ferramentas_ia.selecionar_prioridade([("dra_luciana", mesmo_dia)], 3)   # consulta cancelada pela clínica: 3 mais próximos
     assert [h["hora"] for h in tres] == ["12:00", "13:00", "17:00"]
+
+
+
+def test_mktzap_encaminhar_sem_botao():
+    """09/12/2026 (caso final 1482): no número oficial a Celeste prometia um botão que não existe."""
+    assert "Nunca fale em botão" in prompt.contexto_lead({"canal": "mktzap", "contato": "5511900000000"})
+    assert "Nunca fale em botão" not in prompt.contexto_lead({"contato": "5511900000000"})
