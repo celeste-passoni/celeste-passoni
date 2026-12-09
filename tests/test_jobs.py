@@ -224,7 +224,8 @@ def test_lembretes_elegibilidade():
     from zoneinfo import ZoneInfo
     sp = ZoneInfo("America/Sao_Paulo")
     assert lembretes.dentro_do_horario(datetime(2026, 10, 6, 14, 0, tzinfo=sp))
-    assert not lembretes.dentro_do_horario(datetime(2026, 10, 6, 20, 0, tzinfo=sp))
+    assert lembretes.dentro_do_horario(datetime(2026, 10, 6, 21, 0, tzinfo=sp))           # 09/12/2026: lembretes até 21h
+    assert not lembretes.dentro_do_horario(datetime(2026, 10, 6, 22, 0, tzinfo=sp))
     assert lembretes.dentro_do_horario(datetime(2026, 10, 10, 10, 0, tzinfo=sp))       # sábado: desde 06/11/2026 os lembretes rodam todos os dias
 
 
