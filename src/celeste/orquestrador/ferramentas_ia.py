@@ -22,10 +22,10 @@ FERRAMENTAS: list[dict] = [
          "cpf": {"type": "string", "description": "CPF informado pelo lead (11 dígitos, com ou sem pontuação); vazio se não informou"},
          "nome_completo": {"type": "string", "description": "nome completo informado pelo lead, para desempatar quando o telefone tem vários cadastros; vazio se não tiver"}},
          "required": ["cpf", "nome_completo"], "additionalProperties": False}},
-    {"name": "criar_paciente", "description": "Cria o cadastro do paciente no TI Saúde; nunca para quem já existe. No cadastro simplificado (contexto do lead), basta nome completo, celular e CPF e/ou passaporte; os outros campos vão vazios.",
+    {"name": "criar_paciente", "description": "Cria o cadastro do paciente no TI Saúde; nunca para quem já existe. No cadastro simplificado (contexto do lead), basta nome completo e CPF e/ou passaporte (o celular é o do WhatsApp; não peça); os outros campos vão vazios.",
      "strict": False, "input_schema": {"type": "object", "properties": {   # 10/12/2026: sem strict (celular e passaporte novos; o limite de gramática da API estourou com a 18ª ferramenta strict)
          "nome": {"type": "string"}, "cpf": {"type": "string"},
-         "celular": {"type": "string", "description": "celular do paciente com DDD, se o lead informou; vazio = o deste WhatsApp"},
+         "celular": {"type": "string", "description": "vazio (= o celular deste WhatsApp); só preencha se o lead mandou espontaneamente outro número para o paciente"},
          "passaporte": {"type": "string", "description": "número do passaporte, só para estrangeiro (sem CPF ou além dele); senão vazio"}, "nascimento": {"type": "string", "description": "dd/mm/AAAA"},
          "sexo": {"type": "string", "enum": ["Masculino", "Feminino"]}, "email": {"type": "string"},
          "como_conheceu": {"type": "string", "description": "valor do sistema para 'Encaminhado por' (ex.: CAMPANHA DE MENSAGENS, INSTAGRAM DRA. LUCIANA, GOOGLE)"},

@@ -29,6 +29,12 @@ def celular(dados: dict, telefone_conversa: str) -> str:
     return d if len(d) in (10, 11) else telefone_conversa
 
 
+def tem_celular(conversa: dict) -> bool:
+    """10/12/2026 (clínica): o celular vem do MarketZap/WhatsApp da conversa; a Celeste só pede se ele não estiver lá."""
+    d = so_digitos(conversa.get("contato") or conversa.get("wa_id"))
+    return (d.startswith("55") and len(d) in (12, 13)) or (not d.startswith("55") and 8 <= len(d) <= 15)
+
+
 def passaporte(dados: dict) -> str:
     return re.sub(r"[^0-9A-Za-z]", "", str(dados.get("passaporte") or "")).upper()
 

@@ -1653,6 +1653,8 @@ def test_cadastro_minimo_so_nome_e_cpf(monkeypatch):
     assert cadastro_minimo.celular({"celular": "+55 19 98887-0470"}, "x") == "19988870470"
     assert cadastro_minimo.celular({"celular": ""}, "5511999405671") == "5511999405671"
     assert cadastro_minimo.passaporte({"passaporte": "ab 123-456"}) == "AB123456"
+    assert "NUNCA peça o celular" in prompt.contexto_lead({"contato": "5519988870470"})   # 10/12: celular vem do MarketZap
+    assert "peça também o celular" in prompt.contexto_lead({"contato": ""})
     d = cadastro_minimo.completar({"nome": "ANA SOUZA", "cpf": "12345678909", "nascimento": "", "email": "", "cep": "", "numero": "", "complemento": "", "como_conheceu": ""})
     assert d["cpf"] == "12345678909" and d["nascimento"] and d["email"] and d["cep"] and d["como_conheceu"]
     assert cadastro_minimo.completar({"email": "a@b.com"})["email"] == "a@b.com"
