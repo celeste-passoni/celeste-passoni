@@ -335,7 +335,8 @@ def test_contexto_do_lead_assumido_nao_manda_se_apresentar():
     por_template = prompt.contexto_lead({"nome": "Ana", "contato": "5511999990001", "origem": "disparo", "template_origem": "T1",
                                          "resumo_recepcao": "Perguntou o valor.", "conversa_recepcao_importada": 3})
     assert "JÁ CONVERSOU com a recepção" in por_template and "ASSUMIDO" not in por_template
-    assert "recepção" not in prompt.contexto_lead({"nome": "Ana", "contato": "5511999990001", "origem": "disparo"})
+    sem = prompt.contexto_lead({"nome": "Ana", "contato": "5511999990001", "origem": "disparo"})
+    assert "JÁ CONVERSOU com a recepção" not in sem and "ASSUMIDO DA RECEPÇÃO" not in sem   # 10/12: o cadastro simplificado cita a recepção
 
 
 def test_historico_marca_mensagens_da_equipe_e_automaticas_importadas(monkeypatch):

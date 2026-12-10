@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*-
-"""Cadastro simplificado (09/12/2026, teste pedido pela clínica): no pré-cadastro a Celeste pede só nome completo e CPF.
-O celular é o do WhatsApp/MarketZap da conversa; nascimento, e-mail, "encaminhado por" e endereço vêm de `cadastro_generico`,
+"""Cadastro simplificado (09/12/2026, teste pedido pela clínica; 10/12/2026 para todos os leads): no pré-cadastro a Celeste pede só
+nome completo (sem abreviação), celular e CPF e/ou passaporte (estrangeiro). Sem celular informado, vale o do WhatsApp/MarketZap da conversa; nascimento, e-mail, "encaminhado por" e endereço vêm de `cadastro_generico`,
 e a recepção completa no dia da consulta. Vale para os contatos de `cadastro_minimo.contatos` (lista vazia = todos os leads)."""
 from __future__ import annotations
+
+import re
 
 from celeste.comum import config
 
@@ -13,6 +15,22 @@ def ativo_para(conversa: dict) -> bool:
         return False
     contatos = {str(x) for x in (c.get("contatos") or [])}
     return not contatos or str(conversa.get("contato") or "") in contatos
+
+
+def so_digitos(x) -> str:
+    return re.sub(r"\D", "", str(x or ""))
+
+
+def celular(dados: dict, telefone_conversa: str) -> str:
+    """Celular informado pelo lead (com DDD, com ou sem 55); sem ele ou inválido, o da conversa."""
+    d = so_digitos(dados.get("celular"))
+    if d.startswith("55") and len(d) in (12, 13):
+        d = d[2:]
+    return d if len(d) in (10, 11) else telefone_conversa
+
+
+def passaporte(dados: dict) -> str:
+    return re.sub(r"[^0-9A-Za-z]", "", str(dados.get("passaporte") or "")).upper()
 
 
 def completar(dados: dict) -> dict:

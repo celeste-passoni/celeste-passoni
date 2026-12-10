@@ -377,9 +377,9 @@ antes_e_depois_tratamentos:
 # Campos do pré-cadastro (na ordem em que são pedidos)
 # ---------------------------------------------------------------------
 # Todos obrigatórios no TI Saúde (formulário "Novo Paciente"); CPF obrigatório por regra da clínica.
-cadastro_minimo:                        # 09/12/2026 (clínica): teste do pré-cadastro só com NOME COMPLETO e CPF (celular = o da conversa;
-  ativo: true                            # o resto sai de cadastro_generico e a recepção completa no dia). contatos vazio = todos os leads.
-  contatos: ["5511999405671"]            # em teste: só o número do usuário
+cadastro_minimo:                        # 09/12/2026 (clínica): pré-cadastro só com NOME COMPLETO (sem abreviação), CELULAR e CPF e/ou PASSAPORTE (estrangeiro);
+  ativo: true                            # o resto sai de cadastro_generico e a recepção completa no dia. contatos vazio = todos os leads.
+  contatos: []                           # 10/12/2026 (clínica): vale para TODOS os leads (antes só o número do usuário)
 pre_cadastro_campos:
   - "Nome completo"                      # gravado em MAIÚSCULAS
   - "CPF"

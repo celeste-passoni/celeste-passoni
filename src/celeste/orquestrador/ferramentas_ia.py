@@ -22,9 +22,11 @@ FERRAMENTAS: list[dict] = [
          "cpf": {"type": "string", "description": "CPF informado pelo lead (11 dígitos, com ou sem pontuação); vazio se não informou"},
          "nome_completo": {"type": "string", "description": "nome completo informado pelo lead, para desempatar quando o telefone tem vários cadastros; vazio se não tiver"}},
          "required": ["cpf", "nome_completo"], "additionalProperties": False}},
-    {"name": "criar_paciente", "description": "Cria o cadastro do lead no TI Saúde. Só chame com TODOS os campos coletados; nunca para quem já existe.",
-     "strict": True, "input_schema": {"type": "object", "properties": {
-         "nome": {"type": "string"}, "cpf": {"type": "string"}, "nascimento": {"type": "string", "description": "dd/mm/AAAA"},
+    {"name": "criar_paciente", "description": "Cria o cadastro do paciente no TI Saúde; nunca para quem já existe. No cadastro simplificado (contexto do lead), basta nome completo, celular e CPF e/ou passaporte; os outros campos vão vazios.",
+     "strict": False, "input_schema": {"type": "object", "properties": {   # 10/12/2026: sem strict (celular e passaporte novos; o limite de gramática da API estourou com a 18ª ferramenta strict)
+         "nome": {"type": "string"}, "cpf": {"type": "string"},
+         "celular": {"type": "string", "description": "celular do paciente com DDD, se o lead informou; vazio = o deste WhatsApp"},
+         "passaporte": {"type": "string", "description": "número do passaporte, só para estrangeiro (sem CPF ou além dele); senão vazio"}, "nascimento": {"type": "string", "description": "dd/mm/AAAA"},
          "sexo": {"type": "string", "enum": ["Masculino", "Feminino"]}, "email": {"type": "string"},
          "como_conheceu": {"type": "string", "description": "valor do sistema para 'Encaminhado por' (ex.: CAMPANHA DE MENSAGENS, INSTAGRAM DRA. LUCIANA, GOOGLE)"},
          "cep": {"type": "string"}, "numero": {"type": "string"}, "complemento": {"type": "string"},
@@ -32,7 +34,7 @@ FERRAMENTAS: list[dict] = [
          "parentesco_responsavel": {"type": "string", "description": "Mãe, Pai, Irmão, Irmã, Tio, Tia, Padrinho, Madrinha, Primo, Prima, Outro ou vazio"},
          "cpf_responsavel": {"type": "string"},
          "dados_genericos": {"type": "boolean", "description": "true SÓ quando o lead, depois de você insistir UMA vez, manteve que não quer passar os dados. O sistema preenche nascimento, e-mail, encaminhado por e endereço com os genéricos da clínica e deixa o CPF vazio; você informa só nome completo e sexo (deduza pelo nome)."}},
-         "required": ["nome", "cpf", "nascimento", "sexo", "email", "como_conheceu", "cep", "numero", "complemento", "responsavel", "parentesco_responsavel", "cpf_responsavel", "dados_genericos"],
+         "required": ["nome", "cpf", "celular", "passaporte", "nascimento", "sexo", "email", "como_conheceu", "cep", "numero", "complemento", "responsavel", "parentesco_responsavel", "cpf_responsavel", "dados_genericos"],
          "additionalProperties": False}},
     {"name": "atualizar_cadastro", "description": "Atualiza dados cadastrais do paciente já identificado nesta conversa, a pedido dele: CPF, e-mail, celular, data de nascimento, sexo, endereço por CEP/número/complemento, como conheceu, responsável. Nome o TI Saúde não deixa alterar pela API: se o lead pedir, registre com sinalizar_revisao para a recepção corrigir e siga normalmente. Deixe vazios os campos que não mudam.",
      "strict": True, "input_schema": {"type": "object", "properties": {
@@ -355,9 +357,9 @@ def _executar(nome: str, e: dict, ctx: Contexto) -> Any:
             g = config.parametros().get("cadastro_generico") or {}
             e = {**e, "cpf": g.get("cpf", "") or "", "nascimento": e.get("nascimento") or g.get("nascimento", ""), "email": g.get("email", ""),
                  "como_conheceu": g.get("indicado", ""), "cep": g.get("cep", ""), "numero": g.get("numero", ""), "complemento": g.get("complemento", "")}
-        elif cadastro_minimo.ativo_para(ctx.conversa):   # 09/12/2026: só nome e CPF; o resto vem dos genéricos da clínica
-            if not re.sub(r"\D", "", e.get("cpf") or ""):
-                raise ValueError("CPF não informado: no cadastro simplificado peça o nome completo e o CPF")
+        elif cadastro_minimo.ativo_para(ctx.conversa):   # 09/12/2026: só nome e CPF (10/12: + celular, passaporte); o resto vem dos genéricos da clínica
+            if not (re.sub(r"\D", "", e.get("cpf") or "") or cadastro_minimo.passaporte(e) or re.sub(r"\D", "", e.get("cpf_responsavel") or "")):
+                raise ValueError("CPF não informado: peça o CPF do paciente (estrangeiro: o número do passaporte; menor sem CPF: nome e CPF do responsável)")
             e = cadastro_minimo.completar(e)
         elif not re.sub(r"\D", "", e.get("cpf") or ""):
             raise ValueError("CPF não informado: peça o CPF; só cadastre sem CPF com dados_genericos=true, depois de o lead recusar os dados após UMA insistência")
@@ -377,8 +379,10 @@ def _executar(nome: str, e: dict, ctx: Contexto) -> Any:
         if isinstance(existente, dict) and existente.get("id"):
             _registrar_paciente(ctx, existente["id"], existente.get("nome"), confirmado=True)
             return {"id": existente["id"], "aviso": f"este CPF já está cadastrado como {existente.get('nome')}; use este id para agendar (não criei cadastro novo)"}
-        p = ctx.ts.criar_paciente({"nome": e["nome"], "cpf": e["cpf"], "nascimento": e["nascimento"], "sexo": e["sexo"],
-                                   "celular": ctx.telefone, "email": e["email"], "indicado": e["como_conheceu"], "cep": e["cep"],
+        if cadastro_minimo.passaporte(e):   # 10/12/2026: o TI Saúde não tem campo de passaporte na API; vai na observação do agendamento para a recepção
+            ctx.atualizar({"passaporte": cadastro_minimo.passaporte(e)})
+        p = ctx.ts.criar_paciente({"nome": e["nome"], "cpf": e.get("cpf", ""), "nascimento": e["nascimento"], "sexo": e.get("sexo") or "Feminino",
+                                   "celular": cadastro_minimo.celular(e, ctx.telefone), "email": e["email"], "indicado": e["como_conheceu"], "cep": e["cep"],
                                    "n": e["numero"], "apt": e.get("complemento", ""), **end,
                                    "responsavel": e.get("responsavel", ""), "parentesco_responsavel": e.get("parentesco_responsavel", ""),
                                    "cpf_responsavel": e.get("cpf_responsavel", "")})
@@ -447,6 +451,8 @@ def _executar(nome: str, e: dict, ctx: Contexto) -> Any:
             a = existente
         else:
             obs = f"Agendado pela Celeste (IA) via WhatsApp | frente {ctx.conversa.get('frente')} | conversa {ctx.conversa.get('id')}"
+            if ctx.conversa.get("passaporte"):
+                obs += f" | estrangeiro, passaporte {ctx.conversa['passaporte']} (sem CPF no cadastro)"
             try:
                 a = ctx.ts.agendar_consulta(id_paciente=int(e["id_paciente"]), profissional_id=e["profissional"],
                                             data=date.fromisoformat(e["data"]), hora=e["hora"], observacoes=obs)

@@ -1590,7 +1590,7 @@ def test_base_diz_que_a_clinica_faz_reglow():
     assert portao._GATILHOS.search("Sim, fazemos o Reglow aqui na clínica.")
 
 
-SEM_STRICT = {"registrar_indicacao"}
+SEM_STRICT = {"registrar_indicacao", "criar_paciente"}   # 10/12/2026: criar_paciente ganhou celular e passaporte
 
 
 def test_numero_de_ferramentas_strict_nao_cresce_sem_teste_na_api():
@@ -1643,12 +1643,16 @@ def test_mktzap_encaminhar_sem_botao():
 
 
 def test_cadastro_minimo_so_nome_e_cpf(monkeypatch):
-    """09/12/2026 (clínica): teste do pré-cadastro só com nome e CPF, primeiro só no número do usuário."""
+    """09/12/2026 (clínica): pré-cadastro só com nome e CPF; 10/12/2026: para todos os leads, com celular e passaporte."""
     from celeste.comum import cadastro_minimo
     assert cadastro_minimo.ativo_para({"contato": "5511999405671"})
-    assert not cadastro_minimo.ativo_para({"contato": "5511900000000"})
-    assert "CADASTRO SIMPLIFICADO" in prompt.contexto_lead({"contato": "5511999405671"})
-    assert "CADASTRO SIMPLIFICADO" not in prompt.contexto_lead({"contato": "5511900000000"})
+    assert cadastro_minimo.ativo_para({"contato": "5511900000000"})
+    assert "CADASTRO SIMPLIFICADO" in prompt.contexto_lead({"contato": "5511900000000"})
+    assert "passaporte" in prompt.contexto_lead({"contato": "5511900000000"})
+    assert cadastro_minimo.celular({"celular": "(19) 98887-0470"}, "5511999405671") == "19988870470"
+    assert cadastro_minimo.celular({"celular": "+55 19 98887-0470"}, "x") == "19988870470"
+    assert cadastro_minimo.celular({"celular": ""}, "5511999405671") == "5511999405671"
+    assert cadastro_minimo.passaporte({"passaporte": "ab 123-456"}) == "AB123456"
     d = cadastro_minimo.completar({"nome": "ANA SOUZA", "cpf": "12345678909", "nascimento": "", "email": "", "cep": "", "numero": "", "complemento": "", "como_conheceu": ""})
     assert d["cpf"] == "12345678909" and d["nascimento"] and d["email"] and d["cep"] and d["como_conheceu"]
     assert cadastro_minimo.completar({"email": "a@b.com"})["email"] == "a@b.com"

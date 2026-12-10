@@ -133,12 +133,16 @@ def contexto_lead(conversa: dict) -> str:
                       f"Na apresentação, diga que {quem} já tinha falado do caso dela com você, para ela não precisar contar tudo de novo; "
                       "confirme os pontos principais com ela, com naturalidade, e siga o atendimento normal (diagnóstico, valores se ela "
                       "perguntar, agenda). O cadastro e a consulta são DELA, com os dados dela.")
-    if cadastro_minimo.ativo_para(conversa):   # 09/12/2026 (clínica): teste do pré-cadastro só com nome e CPF
-        linhas.append("- CADASTRO SIMPLIFICADO (vale acima da regra do Pré-cadastro e da lista de campos): quando o lead escolher o horário, peça SÓ o "
-                      "nome completo e o CPF, num balão: \"Perfeito! Para eu reservar o horário, me informa o seu nome completo e o seu CPF, por gentileza?\". "
-                      "Não peça data de nascimento, sexo, e-mail, CEP, endereço nem como nos conheceu; o celular é o deste WhatsApp. Ao chamar "
-                      "criar_paciente, passe nome e CPF, o sexo deduzido pelo nome, dados_genericos false e os outros campos vazios (o sistema completa). "
-                      "Depois de agendar, diga em uma frase que no dia da consulta a recepção completa o cadastro com ele.")
+    if cadastro_minimo.ativo_para(conversa):   # 09/12/2026 (clínica): pré-cadastro simplificado; 10/12/2026: para todos, com celular e passaporte
+        linhas.append("- CADASTRO SIMPLIFICADO (decisão da clínica, 10/12/2026; vale acima da regra do Pré-cadastro, da lista de campos e dos exemplos): "
+                      "quando o lead escolher o horário, peça SÓ estes dados do PACIENTE, num balão: nome completo sem abreviação, celular com DDD e CPF "
+                      "(se for estrangeiro, o número do passaporte). Ex.: \"Perfeito! Para eu reservar o horário, me informa o seu nome completo, o seu "
+                      "celular com DDD e o seu CPF, por gentileza? Se for estrangeiro, pode ser o número do passaporte.\" Se a consulta for de outra pessoa "
+                      "(filho, esposa), peça os dados DELA. Paciente menor de idade sem CPF: peça o nome completo e o CPF do responsável e cadastre o menor "
+                      "com responsavel, parentesco_responsavel e cpf_responsavel, CPF dele vazio. Nunca peça data de nascimento, sexo, e-mail, CEP, endereço "
+                      "nem como nos conheceu. Nome abreviado ou incompleto: peça por extenso. Ao chamar criar_paciente passe nome, cpf (ou vazio), celular, "
+                      "passaporte (ou vazio), o sexo deduzido pelo nome, dados_genericos false e os outros campos vazios (o sistema completa). "
+                      "Depois de agendar, diga em uma frase que no dia da consulta a recepção completa o cadastro.")
     if conversa.get("canal") == "mktzap":   # 09/12/2026 (caso final 1482): no número oficial não existe botão da recepção
         linhas.append("- CANAL: número oficial da clínica (MarketZap). Ao encaminhar à recepção NÃO existe botão 'Falar com Recepção' e o lead "
                       "não precisa tocar em nada: a recepção assume ESTA conversa. Diga, por exemplo, \"Já passei para a nossa recepção, "
