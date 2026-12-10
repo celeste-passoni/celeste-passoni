@@ -73,6 +73,24 @@ def test_buscar_horarios_e_agendar_ok():
     assert "Celeste" in ts.agendar_consulta.call_args.kwargs["observacoes"]
 
 
+def test_buscar_horarios_dia_cheio_ja_devolve_os_proximos_livres():
+    """10/12/2026 (caso Tayna): dia 15 sem vaga → a busca segue até 60 dias; a Celeste não sugere dias que não consultou."""
+    import json
+    ts = MagicMock()
+    ts.buscar_horarios.side_effect = lambda p, dias, a_partir_de: [] if dias == 1 else [{"data": "2027-01-12", "hora": "13:00"}, {"data": "2027-01-12", "hora": "14:00"}]
+    conv = {"id": "c1", "frente": "leads_perdidos"}
+    ctx = _ctx(conv, ts); ctx.atualizar = lambda campos: conv.update(campos)
+    saida, erro = ferramentas_ia.executar("buscar_horarios", {"profissional": "dr_lucas", "a_partir_de": "2026-12-15", "dias": 1, "dia_semana": "", "hora": ""}, ctx)
+    r = json.loads(saida)
+    assert not erro and r["sem_vaga_no_periodo_pedido"] and [l["data"] for l in r["livres"]] == ["2027-01-12", "2027-01-12"]
+    assert "NÃO há vaga 15/12" in r["aviso"] and "nunca sugira outro dia" in r["aviso"]
+    assert [c.kwargs["dias"] for c in ts.buscar_horarios.call_args_list] == [1, 60]
+    # com vaga no dia pedido: uma busca só, sem aviso de período vazio
+    ts.buscar_horarios.side_effect = None; ts.buscar_horarios.reset_mock(); ts.buscar_horarios.return_value = [{"data": "2026-12-15", "hora": "13:00"}]
+    r = json.loads(ferramentas_ia.executar("buscar_horarios", {"profissional": "dr_lucas", "a_partir_de": "2026-12-15", "dias": 1, "dia_semana": "", "hora": ""}, ctx)[0])
+    assert not r["sem_vaga_no_periodo_pedido"] and ts.buscar_horarios.call_count == 1
+
+
 def test_criar_paciente_exige_responsavel_para_menor():
     e = {"nome": "Joana Silva", "cpf": "1", "nascimento": "01/01/2015", "sexo": "Feminino", "email": "a@b", "como_conheceu": "GOOGLE",
          "cep": "01001000", "numero": "1", "complemento": "", "responsavel": "", "parentesco_responsavel": "", "cpf_responsavel": ""}

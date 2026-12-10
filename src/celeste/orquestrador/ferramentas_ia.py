@@ -402,6 +402,14 @@ def _executar(nome: str, e: dict, ctx: Contexto) -> Any:
         prof_pedido = e["profissional"]
         ordem = list(PRIORIDADE) if prof_pedido == "prioridade" else [prof_pedido]   # 04/11/2026: lead sem médico escolhido → Dra. Luciana primeiro
         por_prof = [(p, ctx.ts.buscar_horarios(p, dias=dias, a_partir_de=inicio)) for p in ordem]
+        periodo_vazio = None
+        if not pedido and dias < 60 and not any(l for _, l in por_prof):
+            # 10/12/2026 (caso Tayna): busca de 1 dia sem vaga voltava vazia e a Celeste sugeria outros dias "de cabeça", todos
+            # cheios (15, 16, 14/12). Agora a própria busca segue até 60 dias e devolve os próximos livres de verdade.
+            ini_vazio = inicio or date.today()
+            periodo_vazio = (ini_vazio, ini_vazio + timedelta(days=dias - 1))
+            dias = 60
+            por_prof = [(p, ctx.ts.buscar_horarios(p, dias=dias, a_partir_de=inicio)) for p in ordem]
         from celeste.comum import config as _cfg
         n = int(((_cfg.parametros().get("ia") or {}).get("horarios") or {}).get("opcoes_por_vez", 3))
         cancelada_clinica = bool(ctx.conversa.get("cancelada_pela_clinica"))   # 17/11/2026 (clínica): consulta desmarcada pela clínica → 3 horários mais próximos
@@ -432,11 +440,18 @@ def _executar(nome: str, e: dict, ctx: Contexto) -> Any:
             aviso += f"; NÃO há {descricao_pedido} livre nos próximos {dias} dias: diga isso em uma frase, ofereça estes (os mais próximos) e nunca prometa avisar quando abrir"
         elif pedido:
             aviso += f"; estes são os PRÓXIMOS horários de {descricao_pedido} livres (podem estar semanas à frente): ofereça-os com a data"
+        elif periodo_vazio and oferecer:
+            a, b = (d.strftime("%d/%m") for d in periodo_vazio)
+            trecho = a if a == b else f"de {a} a {b}"
+            aviso += (f"; NÃO há vaga {trecho} e a busca já olhou os dias seguintes: estes são os PRÓXIMOS livres de verdade. "
+                      "Diga isso em uma frase e ofereça estes; nunca sugira outro dia ou data que não veio desta busca")
+        elif periodo_vazio:
+            aviso += "; não há vaga nos próximos 60 dias com este(s) profissional(is): diga isso e chame sinalizar_revisao; nunca sugira datas"
         elif sem_vaga_no_dia:
             aviso += "; o dia pedido não tem vaga: avise em uma frase e ofereça estes, do dia mais próximo"
         return {"profissional": prof_pedido, "profissionais_oferecidos": profs, "livres": oferecer, "ha_mais_no_periodo": total > len(oferecer),
                 "dia_pedido_sem_vaga": sem_vaga_no_dia, "pedido": {"dia_semana": dia_semana, "hora": hora}, "pedido_sem_vaga": pedido_sem_vaga,
-                "horizonte_dias": dias, "aviso": aviso}
+                "horizonte_dias": dias, "sem_vaga_no_periodo_pedido": bool(periodo_vazio), "aviso": aviso}
 
     if nome == "agendar_consulta":
         chave = f"{e['data']} {e['hora']}"
