@@ -33,6 +33,9 @@ app = FastAPI(title="Celeste · Orquestrador")
 db = firestore.Client(project=config.PROJETO_GCP)
 BUCKET = os.environ.get("BUCKET_MIDIA", f"celeste-midia-{config.PROJETO_GCP}")
 SIMULAR_DELAY = os.environ.get("SIMULAR_DELAY", "1") == "1"   # desligar em testes locais
+# 10/12/2026: logo depois do clique no botão do template, o MarketZap às vezes ainda não registrou a resposta do lead e recusa
+# a mídia com "finalização da janela de conversa livre da Meta" (o texto, segundos depois, passa). Nova tentativa após estas esperas (s).
+ESPERAS_JANELA_MKTZAP = (5, 10, 20)
 MAX_ARQUIVOS_SEGUIDOS = 2   # clínica, 06/11/2026: no máximo 2 vídeos/imagens numa mesma resposta
 FUSO = ZoneInfo(config.FUSO)
 FRENTES_IA = {f for f, cfg in config.parametros()["frentes"].items() if cfg.get("ativa")}   # hoje: leads_perdidos
@@ -552,12 +555,19 @@ def _responder_quero_video(ref, conv: dict, mt: meta.Meta) -> dict:
     b = config.parametros()["t1_botoes"]
     chave = video_do_template(ref)
     enviados = 0
-    try:
-        _enviar_video(mt, ref, conv, chave); enviados += 1
-        ref.set({"videos_enviados": firestore.ArrayUnion([chave])}, merge=True)
-    except Exception as e:   # noqa: BLE001
-        log.warning("vídeo %s do botão não enviado (conversa %s): %s", chave, conv.get("id"), e)
-        ref.set({"revisar": True, "revisar_motivo": f"lead pediu o vídeo {chave} e o envio falhou"}, merge=True)
+    for tentativa in range(len(ESPERAS_JANELA_MKTZAP) + 1):
+        try:
+            _enviar_video(mt, ref, conv, chave); enviados += 1
+            ref.set({"videos_enviados": firestore.ArrayUnion([chave])}, merge=True)
+            break
+        except Exception as e:   # noqa: BLE001
+            if "janela" in str(e).lower() and tentativa < len(ESPERAS_JANELA_MKTZAP):
+                log.info("vídeo %s do botão recusado pela janela (conversa %s); nova tentativa em %ss", chave, conv.get("id"), ESPERAS_JANELA_MKTZAP[tentativa])
+                time.sleep(ESPERAS_JANELA_MKTZAP[tentativa])
+                continue
+            log.warning("vídeo %s do botão não enviado (conversa %s): %s", chave, conv.get("id"), e)
+            ref.set({"revisar": True, "revisar_motivo": f"lead pediu o vídeo {chave} e o envio falhou"}, merge=True)
+            break
     if SIMULAR_DELAY:
         time.sleep(4.0)   # o vídeo chega antes do texto
     texto = b["quero_video_texto"]

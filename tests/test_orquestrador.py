@@ -779,6 +779,32 @@ def test_botao_quero_video_manda_o_video_do_template(monkeypatch):
     assert conv["status"] == "Em conversa"
 
 
+def test_botao_quero_video_tenta_de_novo_quando_mktzap_recusa_pela_janela(monkeypatch):
+    from datetime import datetime, timezone
+    from google.cloud import firestore
+    monkeypatch.setattr(firestore, "Client", MagicMock())
+    from celeste.orquestrador import app as oapp
+    monkeypatch.setattr(oapp, "SIMULAR_DELAY", False)
+    monkeypatch.setattr(oapp, "_espelhar_lead", lambda conv: None)
+    esperas = []
+    monkeypatch.setattr(oapp.time, "sleep", lambda s: esperas.append(s))
+    tpl = SimpleNamespace(to_dict=lambda: {"direcao": "template", "codigo": "T2", "recebido_em": datetime(2026, 12, 10, tzinfo=timezone.utc)})
+    msgs = MagicMock(); msgs.where.return_value.stream.return_value = [tpl]
+    ref = MagicMock(); ref.collection.return_value = msgs
+    mt = MagicMock(); mt.enviar_texto.return_value = "wt"
+    recusa = RuntimeError("HTTP 403 {'description': 'O envio da mensagem não pode ser realizado devido a finalização da janela de conversa livre da Meta.'}")
+    mt.enviar_video_link.side_effect = [recusa, recusa, "wv"]
+    conv = {"id": "c1", "contato": "5511", "status": "Template enviado (2°)"}
+    r = oapp._responder_quero_video(ref, conv, mt)
+    assert r["enviado"] == 2 and mt.enviar_video_link.call_count == 3 and esperas == [5, 10]
+    assert not any((c.args[0] or {}).get("revisar") for c in ref.set.call_args_list)
+    # outro erro: não insiste, marca para revisar
+    mt.enviar_video_link.reset_mock(); mt.enviar_video_link.side_effect = RuntimeError("HTTP 500"); esperas.clear()
+    r = oapp._responder_quero_video(ref, {"id": "c2", "contato": "5522"}, mt)
+    assert r["enviado"] == 1 and mt.enviar_video_link.call_count == 1 and esperas == []
+    assert any((c.args[0] or {}).get("revisar") for c in ref.set.call_args_list)
+
+
 def test_lead_que_volta_a_falar_cancela_o_retorno_combinado(monkeypatch):
     from google.cloud import firestore
     monkeypatch.setattr(firestore, "Client", MagicMock())
