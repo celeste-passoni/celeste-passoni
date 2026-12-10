@@ -835,6 +835,26 @@ def test_mensagem_que_chega_durante_o_botao_e_respondida(monkeypatch):
     assert not chamadas and "depois_do_botao" not in r
 
 
+def test_so_uma_tarefa_responde_cada_mensagem(monkeypatch):
+    """10/12/2026 (caso Simone): duas tarefas leram o mesmo clique e mandaram o vídeo duas vezes."""
+    from datetime import datetime, timedelta, timezone
+    from google.cloud import firestore
+    monkeypatch.setattr(firestore, "Client", MagicMock())
+    from celeste.orquestrador import app as oapp
+    monkeypatch.setattr(oapp.firestore, "transactional", lambda f: f)
+    estado = {}
+    ref = MagicMock(); ref.get.side_effect = lambda transaction=None: SimpleNamespace(to_dict=lambda: dict(estado))
+    tx = MagicMock(); tx.set.side_effect = lambda r, d, merge=True: estado.update(d)
+    monkeypatch.setattr(oapp, "db", SimpleNamespace(transaction=lambda: tx))
+    assert oapp._reivindicar_resposta(ref, "wB", "v1") is True        # 1ª tarefa marca o clique
+    assert oapp._reivindicar_resposta(ref, "wB", "v2") is False       # 2ª tarefa, mesmo clique: desiste
+    assert oapp._reivindicar_resposta(ref, "wB", "v1") is True        # nova tentativa da mesma tarefa passa
+    assert oapp._reivindicar_resposta(ref, "wC", "v3") is True        # mensagem nova do lead: responde
+    estado["respondendo"] = {"wamid": "wC", "versao": "v3", "em": datetime.now(timezone.utc) - timedelta(minutes=11)}
+    assert oapp._reivindicar_resposta(ref, "wC", "v4") is True        # marca vencida não trava
+    assert oapp._reivindicar_resposta(ref, None, "v5") is True
+
+
 def test_lead_que_volta_a_falar_cancela_o_retorno_combinado(monkeypatch):
     from google.cloud import firestore
     monkeypatch.setattr(firestore, "Client", MagicMock())

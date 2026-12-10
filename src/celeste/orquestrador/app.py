@@ -119,6 +119,9 @@ def responder(p: Pedido):
     if not historico or historico[-1]["role"] != "user":
         ref.set({"pendente_resposta": False}, merge=True)   # 13/11/2026: inclui a reação removida, que não entra no histórico
         return {"ok": True, "ignorado": "nada novo do lead"}
+    if not _reivindicar_resposta(ref, ultimo_wamid, p.versao):
+        log.info("conversa %s: a mensagem %s já está sendo respondida por outra tarefa", p.conversa_id, ultimo_wamid)
+        return {"ok": True, "ignorado": "mensagem já em resposta"}
     conteudo = historico[-1]["content"]   # string (só texto) ou lista de blocos (com mídia)
     texto_lead = conteudo if isinstance(conteudo, str) else " ".join(b.get("text", "") for b in conteudo if isinstance(b, dict) and b.get("type") == "text")
     if conv.get("opt_out"):
@@ -292,6 +295,32 @@ def responder(p: Pedido):
     if ctx.encerrar and conv.get("opt_out") and conv.get("status") == "Não quer (opt-out)":
         _finalizar_no_mktzap(ref, conv, mt)   # 08/12/2026: a Celeste registrou o "não quero" (registrar_opt_out) nesta resposta
     return {"ok": True, "enviado": enviados, "modelo": res.modelo, "custo_usd": round(res.custo_usd, 5)}
+
+
+def _reivindicar_resposta(ref, ultimo_wamid: str | None, versao: str, validade_s: int = 600) -> bool:
+    """10/12/2026 (caso Simone): 'Sim' e 'Quero ver o vídeo' com 2 s de diferença geraram duas tarefas; a primeira passou pela checagem
+    de versão antes do clique chegar, leu o histórico depois dele e as duas mandaram vídeo e texto. Agora cada mensagem do lead é
+    respondida por UMA tarefa: quem chega primeiro marca (transação) e outra versão desiste. A mesma versão (nova tentativa da
+    mesma tarefa) passa; a marca vence em `validade_s`."""
+    if not ultimo_wamid:
+        return True
+    agora = datetime.now(timezone.utc)
+
+    @firestore.transactional
+    def _tx(tx) -> bool:
+        atual = (ref.get(transaction=tx).to_dict() or {}).get("respondendo") or {}
+        em = atual.get("em")
+        if (atual.get("wamid") == ultimo_wamid and atual.get("versao") != versao
+                and em and (agora - em).total_seconds() < validade_s):
+            return False
+        tx.set(ref, {"respondendo": {"wamid": ultimo_wamid, "versao": versao, "em": agora}}, merge=True)
+        return True
+
+    try:
+        return _tx(db.transaction())
+    except Exception as e:   # noqa: BLE001  — na dúvida, responde (melhor duplicar que deixar o lead sem resposta)
+        log.warning("reivindicação da resposta falhou (conversa %s): %s", ref.id, e)
+        return True
 
 
 def _responder_o_que_chegou_durante_o_botao(ref, p: Pedido, lido_em: datetime, r: dict) -> dict:
