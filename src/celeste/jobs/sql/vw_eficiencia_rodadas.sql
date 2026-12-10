@@ -8,6 +8,7 @@
 -- Funil (cada etapa dentro da janela do envio: do template até o próximo template ao mesmo lead):
 --   chamado → respondeu (clicou num botão ou escreveu) → continuou (escreveu mensagem, não só clicou, e não pediu para sair)
 --   → recebeu_formulario (a Celeste pediu nome completo e CPF para reservar; mensagens.pede_cadastro, calculado no espelho)
+--   respondeu = conversa ativa (status "Em conversa") + finalizada (motivo = status atual da conversa: opt-out, Irá nos retornar, Agendado...)
 --   → agendou (mesma atribuição do funil: último template recebido antes da marcação; vem de funil_templates).
 -- Tempos: minutos até a 1ª resposta; minutos do lead para ESCREVER depois do clique (o clique não conta; contado a partir da
 -- última mensagem da Celeste depois do clique); tempo de resposta da Celeste (a partir da 1ª mensagem do lead não respondida,
@@ -26,6 +27,13 @@ optout AS (
   SELECT CAST(celular AS STRING) AS contato FROM `vertical-theory-489419-a7.ia_atendimento.leads` WHERE opt_out
   UNION DISTINCT
   SELECT CAST(contato AS STRING) FROM `vertical-theory-489419-a7.ia_atendimento.conversas` WHERE opt_out
+),
+conversa_atual AS (   -- 10/12/2026 (clínica): situação ATUAL da conversa do lead (a mais recente), para dividir quem respondeu em ativa × finalizada
+  SELECT CAST(contato AS STRING) AS contato, status
+  FROM `vertical-theory-489419-a7.ia_atendimento.conversas`
+  WHERE NOT COALESCE(teste, FALSE)
+  QUALIFY ROW_NUMBER() OVER (PARTITION BY CAST(contato AS STRING)
+                             ORDER BY COALESCE(ultima_msg_lead_em, ultima_msg_celeste_em, criado_em) DESC) = 1
 ),
 envios_todos AS (
   SELECT
@@ -180,6 +188,9 @@ SELECT
   COALESCE(l.pediu_cadastro, FALSE) AS recebeu_formulario,
   l.agendou,
   l.contato IN (SELECT contato FROM optout) AS pediu_para_sair,
+  -- 10/12/2026 (clínica): quem respondeu = conversa ativa ("Em conversa") + conversa finalizada (qualquer outro status, que é o motivo)
+  CASE WHEN NOT l.respondeu THEN NULL WHEN ca.status = 'Em conversa' THEN 'Ativa' ELSE 'Finalizada' END AS situacao_conversa,
+  IF(l.respondeu AND COALESCE(ca.status, '') != 'Em conversa', COALESCE(ca.status, 'Sem conversa registrada'), NULL) AS motivo_finalizacao,
   l.data_marcacao,
   l.data_consulta,
   -- tempos (minutos)
@@ -201,3 +212,4 @@ SELECT
   l.mensagens_da_celeste,
   CURRENT_TIMESTAMP() AS calculado_em
 FROM linhas l
+LEFT JOIN conversa_atual ca ON ca.contato = l.contato
