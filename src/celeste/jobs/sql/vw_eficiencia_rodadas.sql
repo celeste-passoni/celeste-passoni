@@ -189,8 +189,17 @@ SELECT
   l.agendou,
   l.contato IN (SELECT contato FROM optout) AS pediu_para_sair,
   -- 10/12/2026 (clínica): quem respondeu = conversa ativa ("Em conversa") + conversa finalizada (qualquer outro status, que é o motivo)
-  CASE WHEN NOT l.respondeu THEN NULL WHEN ca.status = 'Em conversa' THEN 'Ativa' ELSE 'Finalizada' END AS situacao_conversa,
-  IF(l.respondeu AND COALESCE(ca.status, '') != 'Em conversa', COALESCE(ca.status, 'Sem conversa registrada'), NULL) AS motivo_finalizacao,
+  -- 10/12/2026 (clínica): agendamento é SEMPRE o do TI Saúde (`agendou`, mesma fonte do funil), não o status da conversa. Quem
+  -- marcou no TI Saúde conta como finalizada com motivo "Agendado", qualquer que seja o status; status "Agendado" sem marcação
+  -- no TI Saúde aparece separado, para conferir.
+  CASE WHEN NOT l.respondeu THEN NULL WHEN l.agendou THEN 'Finalizada' WHEN ca.status = 'Em conversa' THEN 'Ativa' ELSE 'Finalizada' END AS situacao_conversa,
+  CASE
+    WHEN NOT l.respondeu THEN NULL
+    WHEN l.agendou THEN 'Agendado'
+    WHEN ca.status = 'Em conversa' THEN NULL
+    WHEN ca.status = 'Agendado' THEN 'Agendado na conversa, sem marcação no TI Saúde'
+    ELSE COALESCE(ca.status, 'Sem conversa registrada')
+  END AS motivo_finalizacao,
   l.data_marcacao,
   l.data_consulta,
   -- tempos (minutos)
