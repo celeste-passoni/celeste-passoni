@@ -479,7 +479,8 @@ ETAPAS_FUNIL = [("Não contatado", "Não contatado", "na base, ainda sem templat
 GRUPOS_FUNIL = [("Retornos combinados", ["Vamos retornar na data solicitada", "Irá nos retornar", "Agora não"]),
                 ("Objeções", ["Achou caro", "Quer pelo convênio"]),
                 ("Fora do perfil", ["Mora em outro Estado", "Mora em outro País", "Está em outra clínica", "Receiteiro", "Não é lead"]),
-                ("Equipe", ["Transferido para humano", "Encaminhado à recepção", "Orientado à recepção"])]
+                ("Equipe", ["Transferido para humano", "Encaminhado à recepção", "Orientado à recepção"]),
+                ("Já agendados fora da conversa", ["Consulta já agendada"])]
 
 
 @app.get("/funil", response_class=HTMLResponse)

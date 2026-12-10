@@ -28,6 +28,7 @@ from celeste.orquestrador import abertura, ferramentas_ia, lembretes_texto, moto
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("orquestrador")
+STATUS_JA_AGENDADA = "Consulta já agendada"   # 10/12/2026: lead disse que a consulta já está marcada (dele ou do familiar)
 app = FastAPI(title="Celeste · Orquestrador")
 
 db = firestore.Client(project=config.PROJETO_GCP)
@@ -158,6 +159,9 @@ def responder(p: Pedido):
         if conv.get("opt_out"):   # 08/12/2026: quem já saiu e só reagiu ou se despediu de novo: a conversa e a caixinha voltam a ficar fechadas
             ref.set({"aberta": False}, merge=True)
             _finalizar_no_mktzap(ref, conv, mt)
+        elif conv.get("status") == STATUS_JA_AGENDADA:   # 10/12/2026: "ok, obrigado" depois do encerramento: fecha de novo
+            ref.set({"aberta": False}, merge=True)
+            _finalizar_no_mktzap(ref, conv, mt, "finalizar_ja_agendada", "consulta já agendada")
         return {"ok": True, "enviado": 0, "sem_resposta": calar}
 
     # abertura sem modelo (15/10/2026): conversa nova, não vinda de template, cuja 1ª mensagem é só um cumprimento
@@ -294,6 +298,8 @@ def responder(p: Pedido):
     _espelhar_lead(conv)
     if ctx.encerrar and conv.get("opt_out") and conv.get("status") == "Não quer (opt-out)":
         _finalizar_no_mktzap(ref, conv, mt)   # 08/12/2026: a Celeste registrou o "não quero" (registrar_opt_out) nesta resposta
+    elif ctx.encerrar and conv.get("status") == STATUS_JA_AGENDADA:
+        _finalizar_no_mktzap(ref, conv, mt, "finalizar_ja_agendada", "consulta já agendada")   # 10/12/2026 (caso Gabriel)
     return {"ok": True, "enviado": enviados, "modelo": res.modelo, "custo_usd": round(res.custo_usd, 5)}
 
 
@@ -1046,11 +1052,15 @@ def _passar_para_equipe_mktzap(ref, conv: dict, mt) -> None:
     log.info("conversa %s passada para a equipe no MarketZap (setor %s)", conv.get("id"), r["setor"])
 
 
-def _finalizar_no_mktzap(ref, conv: dict, mt) -> bool:
+def _finalizar_no_mktzap(ref, conv: dict, mt, chave: str = "finalizar_opt_out", motivo: str = "lead não quer") -> bool:
     """08/12/2026 (clínica): lead disse que não quer → o atendimento é finalizado no MarketZap com o motivo de `mktzap.finalizar_opt_out`
     ("Insucesso"), para a caixinha não ficar aberta no setor da Celeste. Só depois da despedida enviada. Falha aqui não derruba a
-    resposta: fica anotada na conversa. Desligado enquanto não houver `ativo`, `status_id` e `usuario_id` (quem assina o fechamento)."""
-    f = (config.parametros().get("mktzap") or {}).get("finalizar_opt_out") or {}
+    resposta: fica anotada na conversa. Desligado enquanto não houver `ativo`, `status_id` e `usuario_id` (quem assina o fechamento).
+    10/12/2026: `chave` = `finalizar_ja_agendada` para quem disse que a consulta já está marcada (motivo próprio no MarketZap)."""
+    mz = config.parametros().get("mktzap") or {}
+    f = dict(mz.get(chave) or {})
+    if chave != "finalizar_opt_out" and not f.get("usuario_id"):
+        f["usuario_id"] = (mz.get("finalizar_opt_out") or {}).get("usuario_id") or mz.get("usuario_celeste_id")
     if getattr(mt, "nome", "meta") != "mktzap" or not hasattr(mt, "finalizar"):
         return False
     if not f.get("ativo") or not f.get("status_id") or not f.get("usuario_id"):
@@ -1064,9 +1074,9 @@ def _finalizar_no_mktzap(ref, conv: dict, mt) -> bool:
         return False
     ref.set({"mktzap_finalizado_em": agora, "mktzap_finalizado_status_id": r["status_id"]}, merge=True)
     ref.collection("mensagens").document(f"mktzap-finalizado-{int(agora.timestamp())}").set({
-        "direcao": "sistema", "tipo": "finalizacao", "texto": f"[atendimento {r['protocolo']} finalizado no MarketZap: lead não quer]",
+        "direcao": "sistema", "tipo": "finalizacao", "texto": f"[atendimento {r['protocolo']} finalizado no MarketZap: {motivo}]",
         "recebido_em": agora, "gravado_em": firestore.SERVER_TIMESTAMP})
-    log.info("conversa %s: atendimento %s finalizado no MarketZap (opt-out)", conv.get("id"), r["protocolo"])
+    log.info("conversa %s: atendimento %s finalizado no MarketZap (%s)", conv.get("id"), r["protocolo"], motivo)
     return True
 
 

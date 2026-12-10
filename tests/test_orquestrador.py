@@ -1771,3 +1771,23 @@ def test_imagem_de_referencia_so_fica_marcada_depois_do_envio_real():
     app._atualizar_conversa(ref, conv, {"imagens_referencia_enviadas": ["x.jpg"], "status": "Em conversa"})
     assert conv["imagens_referencia_enviadas"] == ["x.jpg"]
     ref.set.assert_called_once_with({"status": "Em conversa"}, merge=True)
+
+
+def test_consulta_ja_agendada_agradece_encerra_e_sai_dos_lembretes():
+    # 10/12/2026 (caso real): "Ela já agendou, me disse aqui" → a conversa ficou aberta e o lead recebeu "Aguardo seu retorno" e "Gabriel?".
+    # Decisão da clínica: consulta já marcada (dele ou do familiar) = agradecer, encerrar e fechar o atendimento no MarketZap.
+    from celeste.jobs import lembretes
+    from celeste.orquestrador import ferramentas_ia
+    pr = (config.RAIZ / "prompts" / "leads-perdidos-v0.md").read_text(encoding="utf-8")
+    regra = next(l for l in pr.splitlines() if l.startswith("- **Consulta já agendada: agradeça e encerre"))
+    assert '`atualizar_status` com "Consulta já agendada"' in regra and "`[sem resposta]`" in regra and "um balão só" in regra
+    ferr = next(f for f in ferramentas_ia.FERRAMENTAS if f["name"] == "atualizar_status")
+    assert "Consulta já agendada" in ferr["input_schema"]["properties"]["status"]["enum"] and "Consulta já agendada" in ferr["description"]
+    assert "Consulta já agendada" in lembretes.STATUS_FINAIS
+    ok, motivo = lembretes.elegivel({"frente": "leads_perdidos", "aberta": True, "status": "Consulta já agendada"}, None)
+    assert not ok
+    assert config.parametros()["leads_perdidos"]["recontato_por_status_ia"]["Consulta já agendada"] is None
+    gravado = {}
+    ctx = ferramentas_ia.Contexto({"contato": "5511999990000"}, "5511999990000", None, None, None, None, gravado.update)
+    ferramentas_ia.executar("atualizar_status", {"status": "Consulta já agendada", "data_retorno": ""}, ctx)
+    assert gravado["status"] == "Consulta já agendada" and gravado["aberta"] is False and ctx.encerrar is True

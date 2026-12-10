@@ -489,6 +489,7 @@ leads_perdidos:
     "Mora em outro País": null
     "Receiteiro": null
     "Não é lead": null
+    "Consulta já agendada": null                          # 10/12/2026: a consulta (dele ou do familiar) já está marcada: não aborda mais
     "Não quer (opt-out)": null
     "Agendado": null
     "Transferido para humano": null
@@ -575,6 +576,10 @@ mktzap:
     ativo: true                         # ligado em 08/12/2026 16h30, depois do teste em atendimentos reais
     status_id: 61827                    # motivo de finalização "Insucesso" (escolha da clínica, 08/12/2026)
     usuario_id: 98758                   # usuário "Celeste" do MarketZap (antigo Apex.BI, renomeado pela clínica em 08/12/2026): assina o fechamento e precisa ter acesso ao setor da Celeste
+  finalizar_ja_agendada:                # 10/12/2026 (clínica, caso Gabriel): lead disse que a consulta já está marcada → a Celeste agradece e fecha o atendimento
+    ativo: true
+    status_id: 75793                    # motivo "Finalizar" (neutro: a consulta não foi marcada pela Celeste). Opções ativas: 61827 Insucesso, 61830 Sucesso, 62963 Agendou procedimento
+    usuario_id: 98758                   # usuário "Celeste" do MarketZap
   usuario_celeste_id: 98758             # usuário "Celeste" do MarketZap
   celeste_responsavel: true             # 09/12/2026 (clínica): a Celeste fica como "Responsável" (operador) nos atendimentos dela no setor 40523.
                                         # Template, lead que volta e passagem recepção → Celeste: transfer-operator para ela. A passagem para a equipe

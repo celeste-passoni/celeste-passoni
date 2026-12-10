@@ -858,3 +858,17 @@ def test_gateway_numero_da_equipe_nunca_abre_conversa(gw, monkeypatch):
     gw.db.store["config"] = {"atendimento": {"numeros_teste": ["5511999990000"]}}
     gw._processar(_ev(NUM_OFICIAL))
     assert gw.db.store.get("conversas", {}) == {} and gw.agendados == []
+
+
+def test_consulta_ja_agendada_finaliza_com_motivo_proprio(orq, monkeypatch):
+    # 10/12/2026 (caso Gabriel): consulta já marcada pelo familiar → atendimento fechado com o motivo de finalizar_ja_agendada
+    conv = {"contato": "5511999990000", "id": "c1", "canal": "mktzap", "status": "Consulta já agendada"}
+    monkeypatch.setitem(config.parametros()["mktzap"], "finalizar_ja_agendada", {"ativo": True, "status_id": 75793})
+    monkeypatch.setitem(config.parametros()["mktzap"], "finalizar_opt_out", {"ativo": True, "status_id": 61827, "usuario_id": 555})
+    ref, cz = MagicMock(), CanalQueFinaliza()
+    assert orq._finalizar_no_mktzap(ref, conv, cz, "finalizar_ja_agendada", "consulta já agendada") is True
+    assert cz.finalizou == [("5511999990000", 75793, 555)]   # usuário que assina vem do opt-out quando não informado
+    nota = ref.collection.return_value.document.return_value.set.call_args[0][0]
+    assert nota["direcao"] == "sistema" and "consulta já agendada" in nota["texto"]
+    monkeypatch.setitem(config.parametros()["mktzap"], "finalizar_ja_agendada", {"ativo": False, "status_id": 75793})
+    assert orq._finalizar_no_mktzap(MagicMock(), conv, CanalQueFinaliza(), "finalizar_ja_agendada", "consulta já agendada") is False
