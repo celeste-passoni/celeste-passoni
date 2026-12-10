@@ -3,7 +3,7 @@
 --   quem_respondeu = 'Celeste': do 1º recado do lead ainda sem resposta até a 1ª mensagem da Celeste (sem os lembretes, que não
 --     são resposta); resposta_automatica = resposta fixa de botão ("Quero ver o vídeo" etc.), sem modelo.
 --   quem_respondeu = 'Lead': da última mensagem da Celeste até a 1ª mensagem do lead (depois_do_clique: o lead já tinha clicado
---     no botão do template nessa janela; o próprio clique não conta como resposta).
+--     no botão do template nessa janela; o próprio clique não conta como resposta). resposta_ao_template: clique ou template no meio.
 -- periodo/etapa/origem: os da rodada em que a conversa está (último template antes do turno; sem template, 'Conversa já aberta'
 -- com o período da 1ª mensagem da Celeste). periodo_do_turno: hora em que a mensagem que esperava resposta foi enviada.
 -- Mesmas regras e mesmas CTEs de vw_eficiencia_rodadas.sql (copiadas; manter as duas iguais).
@@ -65,7 +65,7 @@ blocos AS (
 ),
 turnos AS (
   SELECT b1.conversa_id, b1.contato, b1.direcao AS quem_esperava_resposta, b1.ini, b1.fim, b1.so_botao,
-    b2.ini AS respondido_em, b2.automatica AS resposta_automatica, b2.so_lembrete AS resposta_e_lembrete,
+    b2.ini AS respondido_em, b2.automatica AS resposta_automatica, b2.so_lembrete AS resposta_e_lembrete, b2.so_botao AS resposta_so_botao,
     IF(b1.direcao = 'lead', TIMESTAMP_DIFF(b2.ini, b1.ini, SECOND), TIMESTAMP_DIFF(b2.ini, b1.fim, SECOND)) AS segundos
   FROM blocos b1
   JOIN blocos b2 ON b2.conversa_id = b1.conversa_id AND b2.bloco = b1.bloco + 1
@@ -129,6 +129,10 @@ SELECT
   jt.quem_esperava_resposta = 'lead' AND jt.so_botao AS lead_so_clicou,
   jt.resposta_automatica AND jt.quem_esperava_resposta = 'lead' AS resposta_automatica,
   jt.quem_esperava_resposta = 'celeste' AND c.clique_em IS NOT NULL AND jt.fim >= c.clique_em AS depois_do_clique,
+  -- 10/12/2026 (clínica): resposta do lead que é, na verdade, resposta a um template (clicou num botão, ou chegou um template entre a
+  -- última mensagem da Celeste e a do lead). Fica fora do "tempo de resposta do lead durante a conversa".
+  jt.quem_esperava_resposta = 'celeste' AND (jt.resposta_so_botao OR EXISTS (
+    SELECT 1 FROM envios e WHERE e.contato = jt.contato AND e.enviado_em > jt.fim AND e.enviado_em <= jt.respondido_em)) AS resposta_ao_template,
   CURRENT_TIMESTAMP() AS calculado_em
 FROM janela_do_turno jt
 LEFT JOIN funil f ON jt.origem = 'Template' AND f.contato = jt.contato AND f.enviado_em = jt.inicio_em
