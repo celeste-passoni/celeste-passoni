@@ -185,8 +185,8 @@ class TiSaude:
         email, indicado, cep, n, apt, endereco, bairro, cidade, uf; opcionais para menor de idade:
         responsavel, parentesco_responsavel, cpf_responsavel.
         """
-        obrig = ["nome", "nascimento", "sexo", "celular", "email", "indicado", "cep", "n", "endereco",
-                 "bairro", "cidade", "uf"]
+        obrig = ["nome", "sexo", "celular", "email", "indicado", "cep", "n", "endereco",
+                 "bairro", "cidade", "uf"]   # 10/12/2026: nascimento pode ir em branco (cadastro simplificado; o TI Saúde aceita)
         faltando = [k for k in obrig if not str(dados.get(k, "")).strip()]
         if faltando:
             raise ValueError(f"campos obrigatórios ausentes: {faltando}")
@@ -195,7 +195,7 @@ class TiSaude:
             raise TiSaudeErro("já existe paciente com este CPF; não atualizar via IA")
         payload = {
             "nome": dados["nome"].strip().upper(),
-            "nascimento": dados["nascimento"],
+            "nascimento": str(dados.get("nascimento") or "").strip(),
             "sexo": dados["sexo"].strip().capitalize(),
             "celular": _so_digitos(dados["celular"])[-11:],
             "email": dados["email"].strip(),
@@ -217,6 +217,13 @@ class TiSaude:
         criado = self._req("POST", "/paciente/salvar", data=payload)
         if not criado.get("id"):
             raise TiSaudeErro(f"criar_paciente sem id: {criado}")
+        resp = {k: dados[k] for k in ("responsavel", "parentesco_responsavel", "cpf_responsavel") if dados.get(k)}
+        if resp:   # 10/12/2026 (caso Sophia, 6870): na criação o TI Saúde não gravou o responsável; numa atualização, grava
+            try:
+                if not (self.dados_paciente(int(criado["id"])).get("responsavel") or "").strip():
+                    self.atualizar_paciente(int(criado["id"]), resp)
+            except Exception as e:   # noqa: BLE001  (o paciente já existe; a recepção completa o responsável)
+                log.warning("responsável não gravado no paciente %s: %s", criado.get("id"), e)
         return criado
 
     CAMPOS_IMUTAVEIS = ("nome",)   # testado 13/10/2026: CPF altera com id; nome NÃO altera pela API

@@ -408,7 +408,7 @@ t1_botoes:                               # fluxograma do T1 (aprovado pela clín
   cortesia_agradecimento_texto: "De nada, {nome}! 💛"        # "Obrigada", "valeu", "obg"
   cortesia_fechamento_texto: "Tudo bem, {nome}! 💛"          # "ok", "beleza", "tchau", um emoji
 cadastro_generico:                      # lead que, depois de UMA insistência, não quer passar os dados (decisão da clínica, 12–13/10/2026)
-  nascimento: "01/01/2001"
+  nascimento: ""                         # 10/12/2026 (clínica): EM BRANCO, nunca data genérica (a 01/01/2001 aparecia como 25 anos no TI Saúde; testado: o TI Saúde aceita vazio)
   email: "ATUALIZAR111@GMAIL.COM"
   indicado: "DRA. LUCIANA PASSONI"       # "encaminhado por"
   cep: "04502001"                        # endereço da própria clínica

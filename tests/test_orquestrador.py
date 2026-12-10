@@ -659,7 +659,7 @@ def test_criar_paciente_dados_genericos_sem_cpf():
     saida, erro = ferramentas_ia.executar("criar_paciente", e, ctx)
     assert not erro and '"id": 6519' in saida and "dados genéricos" in saida and "No dia da consulta" in saida
     d = ts.criar_paciente.call_args.args[0]
-    assert d["cpf"] == "" and d["nascimento"] == "01/01/2001" and d["email"] == "ATUALIZAR111@GMAIL.COM" and d["indicado"] == "DRA. LUCIANA PASSONI" and d["n"] == "886"
+    assert d["cpf"] == "" and d["nascimento"] == "" and d["email"] == "ATUALIZAR111@GMAIL.COM" and d["indicado"] == "DRA. LUCIANA PASSONI" and d["n"] == "886"
     assert conv["cadastro_generico"] is True and not ts.buscar_paciente.called
     # sem a flag, CPF vazio é recusado
     saida, erro = ferramentas_ia.executar("criar_paciente", {**e, "dados_genericos": False}, _ctx({"id": "c2"}, ts))
@@ -1656,7 +1656,7 @@ def test_cadastro_minimo_so_nome_e_cpf(monkeypatch):
     assert "NUNCA peça o celular" in prompt.contexto_lead({"contato": "5519988870470"})   # 10/12: celular vem do MarketZap
     assert "peça também o celular" in prompt.contexto_lead({"contato": ""})
     d = cadastro_minimo.completar({"nome": "ANA SOUZA", "cpf": "12345678909", "nascimento": "", "email": "", "cep": "", "numero": "", "complemento": "", "como_conheceu": ""})
-    assert d["cpf"] == "12345678909" and d["nascimento"] and d["email"] and d["cep"] and d["como_conheceu"]
+    assert d["cpf"] == "12345678909" and d["nascimento"] == "" and d["email"] and d["cep"] and d["como_conheceu"]   # 10/12: nascimento em branco
     assert cadastro_minimo.completar({"email": "a@b.com"})["email"] == "a@b.com"
 
 
