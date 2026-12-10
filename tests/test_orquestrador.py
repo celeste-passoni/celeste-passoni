@@ -805,6 +805,36 @@ def test_botao_quero_video_tenta_de_novo_quando_mktzap_recusa_pela_janela(monkey
     assert any((c.args[0] or {}).get("revisar") for c in ref.set.call_args_list)
 
 
+def test_mensagem_que_chega_durante_o_botao_e_respondida(monkeypatch):
+    """10/12/2026 (caso Mari): 'Quero ver o vídeo' e, segundos depois, 'Fica aonde a clínica?' — a pergunta não pode ficar sem resposta."""
+    from datetime import datetime, timedelta, timezone
+    from google.cloud import firestore
+    monkeypatch.setattr(firestore, "Client", MagicMock())
+    from celeste.orquestrador import app as oapp
+    t0 = datetime(2026, 12, 10, 15, 0, tzinfo=timezone.utc)
+    msgs = [
+        {"id": "b", "direcao": "lead", "botao": "Quero ver o vídeo", "recebido_em": t0, "gravado_em": t0},
+        {"id": "v", "direcao": "celeste", "tipo": "video", "recebido_em": t0 + timedelta(seconds=6)},
+        {"id": "q", "direcao": "lead", "texto": "Fica aonde a clínica mesmo?", "recebido_em": t0 + timedelta(seconds=12), "gravado_em": t0 + timedelta(seconds=12)},
+        {"id": "t", "direcao": "celeste", "texto": "Assista com calma", "recebido_em": t0 + timedelta(seconds=13)},
+    ]
+    gravados = {}
+    ref = MagicMock()
+    ref.collection.return_value.document.side_effect = lambda i: SimpleNamespace(set=lambda d, merge=True, i=i: gravados.setdefault(i, {}).update(d))
+    ref.get.return_value.to_dict.return_value = {"debounce_versao": "v2"}
+    monkeypatch.setattr(oapp, "_ultimas_mensagens", lambda ref, n=15: [{**m, **gravados.get(m["id"], {})} for m in msgs])
+    chamadas = []
+    monkeypatch.setattr(oapp, "responder", lambda p: chamadas.append(p) or {"ok": True, "enviado": 1})
+    r = oapp._responder_o_que_chegou_durante_o_botao(ref, oapp.Pedido(conversa_id="c1", versao="v1"), t0 + timedelta(seconds=2), {"ok": True, "fluxo": "t2_quero_video"})
+    assert gravados["v"]["lido_em"] == gravados["t"]["lido_em"] == t0 + timedelta(seconds=2)   # as respostas fixas marcam o que leram
+    assert gravados["q"]["recebido_em"] > msgs[3]["recebido_em"]                                 # a pergunta vai para depois do texto fixo
+    assert chamadas and chamadas[0].versao == "v2" and r["depois_do_botao"]["enviado"] == 1
+    # nada chegou durante o botão: não chama o modelo
+    msgs[:] = msgs[:2]; gravados.clear(); chamadas.clear()
+    r = oapp._responder_o_que_chegou_durante_o_botao(ref, oapp.Pedido(conversa_id="c1", versao="v1"), t0 + timedelta(seconds=2), {"ok": True})
+    assert not chamadas and "depois_do_botao" not in r
+
+
 def test_lead_que_volta_a_falar_cancela_o_retorno_combinado(monkeypatch):
     from google.cloud import firestore
     monkeypatch.setattr(firestore, "Client", MagicMock())

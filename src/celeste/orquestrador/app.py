@@ -135,12 +135,14 @@ def responder(p: Pedido):
             pass
     conv["id"] = p.conversa_id
     acao = None if continuar else _acao_botao_t1(ref, ultimo_wamid)   # conversa assumida: os atalhos sem modelo não valem para as mensagens da recepção
-    if acao == "agora_nao":
-        return _responder_agora_nao(ref, conv, mt)
-    if acao in ("sair", "encerrar"):
-        return _responder_sair(ref, conv, mt, acao)
-    if acao == "quero_video":
-        return _responder_quero_video(ref, conv, mt)
+    if acao in ("agora_nao", "sair", "encerrar", "quero_video"):
+        if acao == "agora_nao":
+            r = _responder_agora_nao(ref, conv, mt)
+        elif acao == "quero_video":
+            r = _responder_quero_video(ref, conv, mt)
+        else:
+            r = _responder_sair(ref, conv, mt, acao)
+        return _responder_o_que_chegou_durante_o_botao(ref, p, lido_em, r)
 
     if not continuar and _acao_botao_consulta(ref, ultimo_wamid) == "confirmar_presenca":   # 26/10/2026: botão do lembrete da consulta, sem modelo
         return _responder_confirmar_presenca(ref, conv, mt)
@@ -290,6 +292,18 @@ def responder(p: Pedido):
     if ctx.encerrar and conv.get("opt_out") and conv.get("status") == "Não quer (opt-out)":
         _finalizar_no_mktzap(ref, conv, mt)   # 08/12/2026: a Celeste registrou o "não quero" (registrar_opt_out) nesta resposta
     return {"ok": True, "enviado": enviados, "modelo": res.modelo, "custo_usd": round(res.custo_usd, 5)}
+
+
+def _responder_o_que_chegou_durante_o_botao(ref, p: Pedido, lido_em: datetime, r: dict) -> dict:
+    """10/12/2026 (caso Mari): o lead tocou 'Quero ver o vídeo' e, segundos depois, perguntou o endereço. A pergunta chegou enquanto
+    o vídeo e o texto fixo saíam, ficou ANTES do texto na ordem e nunca foi respondida (as respostas fixas não marcavam `lido_em`).
+    Agora elas marcam, e o que chegou durante o envio é reposicionado e respondido pelo modelo na hora."""
+    _carimbar_lido_em(ref, lido_em)
+    if not _reposicionar_nao_lidas(ref):
+        return r
+    atual = (ref.get().to_dict() or {}).get("debounce_versao") or p.versao
+    seguinte = responder(Pedido(conversa_id=p.conversa_id, versao=atual))
+    return {**r, "depois_do_botao": seguinte}
 
 
 def _cfg_atendimento() -> dict:
