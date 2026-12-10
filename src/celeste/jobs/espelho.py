@@ -21,7 +21,9 @@ LOCALIZACAO = "us-central1"   # 22/10/2026: a 1ª rodada criou o dataset em "US"
 COLUNAS_GARANTIDAS = {   # colunas que a query do funil de resgate (frente 'Perdidos IA') lê; criadas vazias se faltarem
     "conversas": {"contato": "STRING", "status": "STRING", "opt_out": "BOOL", "opt_out_em": "TIMESTAMP", "teste": "BOOL",
                   "criado_em": "TIMESTAMP", "agendado_em": "TIMESTAMP", "ultima_msg_celeste_em": "TIMESTAMP", "frente": "STRING"},
-    "mensagens": {"_id": "STRING", "_pai_id": "STRING", "direcao": "STRING", "tipo": "STRING", "recebido_em": "TIMESTAMP"},
+    "mensagens": {"_id": "STRING", "_pai_id": "STRING", "direcao": "STRING", "tipo": "STRING", "recebido_em": "TIMESTAMP",
+                  # 10/12/2026: lidas por vw_eficiencia_rodadas / vw_eficiencia_tempos
+                  "botao": "STRING", "modelo": "STRING", "lembrete": "STRING", "importada": "BOOL", "pede_cadastro": "BOOL"},
 }
 
 COLECOES = {  # nome da tabela → coleção (None = collection group)
@@ -90,6 +92,7 @@ def rodar(tabelas: list[str] | None = None) -> dict:
         if tabela == "mensagens":
             for l in linhas:
                 l["tamanho_texto"] = len(l.get("texto") or "")
+                l["pede_cadastro"] = l.get("direcao") == "celeste" and pede_cadastro(l.get("texto"))
                 l.pop("texto", None)
         job = bq.load_table_from_json(
             linhas, f"{config.PROJETO_GCP}.{DATASET}.{tabela}",
@@ -107,6 +110,11 @@ def rodar(tabelas: list[str] | None = None) -> dict:
     except Exception as e:   # noqa: BLE001
         log.exception("funil por template: %s", e)
         resumo["funil_templates_erro"] = str(e)[:300]
+    try:   # 10/12/2026: eficiência por rodada (Manhã × Noite) e tempos de resposta; lê funil_templates (vem depois dele)
+        resumo.update(publicar_eficiencia(bq))
+    except Exception as e:   # noqa: BLE001
+        log.exception("eficiência por rodada: %s", e)
+        resumo["eficiencia_erro"] = str(e)[:300]
     try:   # 04/12/2026: de quem é cada lead perdido (Celeste × atendente), pela regra de 24h e pelo final do celular
         resumo.update(publicar_segmentacao_perdidos(bq))
     except Exception as e:   # noqa: BLE001
@@ -143,6 +151,27 @@ def publicar_funil_templates(db, bq) -> dict:
     # 05/11/2026 (clínica): o Power BI precisa de TABELA (a view não entra); cópia física recriada a cada rodada
     bq.query(f"CREATE OR REPLACE TABLE `{base}.funil_templates` AS SELECT * FROM `{base}.vw_funil_templates`").result()
     return {"templates_de_para": len(de_para), "numeros_teste": len(numeros), "vw_funil_templates": "ok", "funil_templates": "ok"}
+
+
+def pede_cadastro(texto: str | None) -> bool:
+    """10/12/2026: a mensagem da Celeste pede os dados para reservar o horário (o "formulário" da página de eficiência):
+    nome completo e CPF na mesma mensagem (pedido simplificado de 10/12 e o pré-cadastro completo de antes)."""
+    t = texto or ""
+    return bool(re.search(r"nome completo", t, re.I) and re.search(r"\bCPF\b", t, re.I))
+
+
+def publicar_eficiencia(bq) -> dict:
+    """10/12/2026 (pedido da clínica): página "Eficiência por rodada" do Power BI do funil. Recria as views
+    vw_eficiencia_rodadas e vw_eficiencia_tempos (sql/) e grava as tabelas eficiencia_rodadas e eficiencia_tempos."""
+    from pathlib import Path
+    base = f"{config.PROJETO_GCP}.{DATASET}"
+    resumo = {}
+    for nome in ("eficiencia_rodadas", "eficiencia_tempos"):
+        sql = (Path(__file__).parent / "sql" / f"vw_{nome}.sql").read_text(encoding="utf-8")
+        bq.query("CREATE OR REPLACE VIEW `" + base + f".vw_{nome}` AS" + chr(10) + sql).result()
+        bq.query(f"CREATE OR REPLACE TABLE `{base}.{nome}` AS SELECT * FROM `{base}.vw_{nome}`").result()
+        resumo[nome] = "ok"
+    return resumo
 
 
 def publicar_segmentacao_perdidos(bq) -> dict:
