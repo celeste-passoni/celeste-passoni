@@ -356,11 +356,11 @@ LEFT JOIN disp d ON d.contato = b.contato
 LEFT JOIN status_lead sl ON sl.contato = b.contato
 UNION ALL
 -- 09/12/2026 (clínica: "a marcação tem que vir do TI Saúde, não importa se está na base ou não"): marcação da Celeste sem
--- template antes (indicação, contato liberado pela equipe, lead que escreveu sozinho). Etapa 'Sem template', etapa_ordem 0;
+-- template antes (indicação, contato liberado pela equipe, lead que escreveu sozinho). Etapa T1 (codigo_fluxo 'Sem template');
 -- chamado e disponibilizado FALSE (não mudam chamados nem disponibilizados), marcou TRUE.
 SELECT
   ms.contato, COALESCE(sl.status_lead, 'Agendado'), d.data_disponibilizacao, DATE_TRUNC(d.data_disponibilizacao, MONTH),
-  'Sem template', 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL,               -- etapa … envio_na_etapa
+  'T1', 1, 'Sem template', NULL, NULL, NULL, NULL, NULL, NULL,               -- etapa … envio_na_etapa (09/12: na coluna T1 do Power BI, que só tem T1–T3; codigo_fluxo identifica)
   FALSE, FALSE, NULL, NULL, NULL, NULL,                                        -- disponibilizado … status_entrega
   FALSE, FALSE, FALSE, FALSE, NULL, NULL, NULL, NULL,                          -- entregue … tipo_resposta
   FALSE, FALSE, FALSE, NULL,                                                   -- com_interesse … mensagens_do_lead
