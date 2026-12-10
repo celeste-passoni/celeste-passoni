@@ -45,14 +45,14 @@ def _lead(**k):
 
 
 def test_esteira_segue_cadencia_da_atendente_de_referencia():
-    # 06/11/2026 (clínica): T1 → +1 d T2 (vídeo) → +3 d T4 (encerramento); o T3 saiu da esteira
+    # 06/11/2026 (clínica): T1 → +1 d T2 (vídeo) → T4 (encerramento); o T3 saiu da esteira. 10/12/2026: T4 no dia seguinte ao T2 (era +3 d)
     d0 = disparos.decidir(_lead(), AGORA)
     assert d0 and d0.template == "T1" and d0.novo_passo == 1
     assert disparos.decidir(_lead(status_ia="Template enviado (1°)", passo=1, ultimo_template_em=AGORA - timedelta(hours=20)), AGORA) is None
     d2 = disparos.decidir(_lead(status_ia="Template enviado (1°)", passo=1, ultimo_template_em=AGORA - timedelta(days=1)), AGORA)
     assert d2 and d2.template == "T2" and d2.novo_passo == 2
-    assert disparos.decidir(_lead(status_ia="Template enviado (2°)", passo=2, ultimo_template_em=AGORA - timedelta(days=2)), AGORA) is None
-    d4 = disparos.decidir(_lead(status_ia="Template enviado (2°)", passo=2, ultimo_template_em=AGORA - timedelta(days=3)), AGORA)
+    assert disparos.decidir(_lead(status_ia="Template enviado (2°)", passo=2, ultimo_template_em=AGORA - timedelta(hours=20)), AGORA) is None
+    d4 = disparos.decidir(_lead(status_ia="Template enviado (2°)", passo=2, ultimo_template_em=AGORA - timedelta(days=1)), AGORA)
     assert d4 and d4.template == "T4" and d4.novo_passo == 3 and d4.novo_ciclo == 1
     # quem já recebeu o T3 no modelo antigo (passo 3) está no fim da esteira: pausa, não recebe T4 de novo pela esteira
     assert disparos.decidir(_lead(status_ia="Template enviado (2°)", passo=3, ciclos=1, ultimo_template_em=AGORA - timedelta(hours=12)), AGORA) is None   # 24/11/2026: sem pausa; só não sai no mesmo dia do T4
