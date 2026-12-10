@@ -130,6 +130,7 @@ marc AS (
   WHERE UPPER(a.marcadopor) = 'CELESTE MARIA'
     AND DATE(a.marcacao) >= DATE '2026-10-28'
     AND a.tipo_procedimento IS DISTINCT FROM 'PC - AVALIAÇÃO'
+    AND NOT REGEXP_CONTAINS(UPPER(COALESCE(a.nome, '')), r'\bTESTE\b')   -- 09/12/2026: agendamento de teste da Celeste ("TESTE API STATUS - APAGAR")
     AND DATE(a.marcacao) <= CURRENT_DATE('America/Sao_Paulo')   -- até hoje (08/12/2026)
   UNION ALL
   SELECT ac.contato, ac.agendado_em, DATE(ac.agendado_em, 'America/Sao_Paulo'), ac.data_consulta, CAST(NULL AS INT64)
@@ -166,7 +167,7 @@ venda_lead AS (
     LOGICAL_OR(v.macro_produto != 'CONSULTA') AS teve_venda,       -- mesma regra do funil: venda = algo além da consulta
     MIN(IF(v.macro_produto != 'CONSULTA', v.data_venda, NULL)) AS data_venda,
     SUM(v.valor_total) AS faturamento
-  FROM marc_atrib ma
+  FROM marc_lead ma   -- 09/12/2026: todas as marcações (com ou sem template antes), não só as atribuídas a um envio
   JOIN vendas v ON v.contato = ma.contato AND v.data_venda >= ma.data_marcacao
   GROUP BY ma.contato
 ),
@@ -349,3 +350,24 @@ SELECT
 FROM base_mes b
 LEFT JOIN disp d ON d.contato = b.contato
 LEFT JOIN status_lead sl ON sl.contato = b.contato
+UNION ALL
+-- 09/12/2026 (clínica: "a marcação tem que vir do TI Saúde, não importa se está na base ou não"): marcação da Celeste sem
+-- template antes (indicação, contato liberado pela equipe, lead que escreveu sozinho). Etapa 'Sem template', etapa_ordem 0;
+-- chamado e disponibilizado FALSE (não mudam chamados nem disponibilizados), marcou TRUE.
+SELECT
+  ms.contato, COALESCE(sl.status_lead, 'Agendado'), d.data_disponibilizacao, DATE_TRUNC(d.data_disponibilizacao, MONTH),
+  'Sem template', 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL,               -- etapa … envio_na_etapa
+  FALSE, FALSE, NULL, NULL, NULL, NULL,                                        -- disponibilizado … status_entrega
+  FALSE, FALSE, FALSE, FALSE, NULL, NULL, NULL, NULL,                          -- entregue … tipo_resposta
+  FALSE, FALSE, FALSE, NULL,                                                   -- com_interesse … mensagens_do_lead
+  TRUE, ms.data_marcacao, ms.data_consulta,
+  DATE_TRUNC(ms.data_consulta, MONTH) = DATE_TRUNC(ms.data_marcacao, MONTH),
+  ms.data_consulta < CURRENT_DATE('America/Sao_Paulo'),
+  COALESCE(ms.compareceu, FALSE), ms.data_comparecimento,
+  COALESCE(vl.teve_venda, FALSE), vl.data_venda, COALESCE(vl.faturamento, 0),
+  CURRENT_DATE('America/Sao_Paulo'), CURRENT_TIMESTAMP(), CAST(NULL AS DATE)
+FROM marc_lead ms
+LEFT JOIN disp d ON d.contato = ms.contato
+LEFT JOIN venda_lead vl ON vl.contato = ms.contato
+LEFT JOIN status_lead sl ON sl.contato = ms.contato
+WHERE ms.contato NOT IN (SELECT contato FROM marc_atrib)
