@@ -135,13 +135,13 @@ def contexto_lead(conversa: dict) -> str:
                       "perguntar, agenda). O cadastro e a consulta são DELA, com os dados dela.")
     if cadastro_minimo.ativo_para(conversa):   # 09/12/2026 (clínica): pré-cadastro simplificado; 10/12/2026: para todos, com celular e passaporte
         linhas.append("- CADASTRO SIMPLIFICADO (decisão da clínica, 10/12/2026; vale acima da regra do Pré-cadastro, da lista de campos e dos exemplos): "
-                      "quando o lead escolher o horário, peça SÓ estes dados do PACIENTE, num balão: nome completo sem abreviação e CPF (se for estrangeiro, "
-                      "o número do passaporte). " + ("NUNCA peça o celular: é o deste WhatsApp, o sistema já tem. Ex.: \"Perfeito! Para eu reservar o horário, "
-                      "me informa o seu nome completo e o seu CPF, por gentileza? Se for estrangeiro, pode ser o número do passaporte.\""
-                      if cadastro_minimo.tem_celular(conversa) else
+                      "quando o lead escolher o horário, peça SÓ estes dados do PACIENTE, num balão: nome completo sem abreviação e CPF. " + ("NUNCA peça o "
+                      "celular: é o deste WhatsApp, o sistema já tem. Ex.: \"Perfeito! Para eu reservar o horário, me informa o seu nome completo e o seu "
+                      "CPF, por gentileza?\"" if cadastro_minimo.tem_celular(conversa) else
                       "O número desta conversa não veio do sistema: peça também o celular com DDD e passe em celular. Ex.: \"Perfeito! Para eu reservar "
-                      "o horário, me informa o seu nome completo, o seu celular com DDD e o seu CPF, por gentileza? Se for estrangeiro, pode ser o número "
-                      "do passaporte.\"") + " Se a consulta for de outra pessoa "
+                      "o horário, me informa o seu nome completo, o seu celular com DDD e o seu CPF, por gentileza?\"") + " NÃO fale em passaporte nem em "
+                      "estrangeiro no pedido; SÓ se o lead disser que é estrangeiro ou que não tem CPF por ser de outro país, peça o número do passaporte "
+                      "(no lugar do CPF) e passe em passaporte. Se a consulta for de outra pessoa "
                       "(filho, esposa), peça os dados DELA. Paciente menor de idade sem CPF: peça o nome completo e o CPF do responsável e cadastre o menor "
                       "com responsavel, parentesco_responsavel e cpf_responsavel, CPF dele vazio. Nunca peça data de nascimento, sexo, e-mail, CEP, endereço "
                       "nem como nos conheceu. Nome abreviado ou incompleto: peça por extenso. Ao chamar criar_paciente passe nome, cpf (ou vazio), celular vazio "

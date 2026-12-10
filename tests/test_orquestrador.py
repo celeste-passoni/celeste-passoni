@@ -1648,7 +1648,8 @@ def test_cadastro_minimo_so_nome_e_cpf(monkeypatch):
     assert cadastro_minimo.ativo_para({"contato": "5511999405671"})
     assert cadastro_minimo.ativo_para({"contato": "5511900000000"})
     assert "CADASTRO SIMPLIFICADO" in prompt.contexto_lead({"contato": "5511900000000"})
-    assert "passaporte" in prompt.contexto_lead({"contato": "5511900000000"})
+    ctx_c = prompt.contexto_lead({"contato": "5511900000000"})
+    assert "SÓ se o lead disser que é estrangeiro" in ctx_c and "Se for estrangeiro, pode ser" not in ctx_c   # 10/12: passaporte só se ele disser
     assert cadastro_minimo.celular({"celular": "(19) 98887-0470"}, "5511999405671") == "19988870470"
     assert cadastro_minimo.celular({"celular": "+55 19 98887-0470"}, "x") == "19988870470"
     assert cadastro_minimo.celular({"celular": ""}, "5511999405671") == "5511999405671"
