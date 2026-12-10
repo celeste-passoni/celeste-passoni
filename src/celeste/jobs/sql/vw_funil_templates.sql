@@ -248,7 +248,11 @@ ultima_msg_lead AS (
 ),
 status_lead AS (   -- status do painel (leads.status_ia), com 'Em conversa - Interagiu' para quem escreveu texto livre até D-1
   SELECT contato,
-    CASE WHEN status_base = 'Em conversa' AND interagiu THEN 'Em conversa - Interagiu' ELSE status_base END AS status_lead
+    CASE
+      WHEN contato IN (SELECT contato FROM marc_lead) THEN 'Agendado'   -- 09/12/2026 (usuário): quem marcou consulta com a Celeste aparece como Agendado, qualquer que seja o status no painel
+      WHEN status_base = 'Em conversa' AND interagiu THEN 'Em conversa - Interagiu'
+      ELSE status_base
+    END AS status_lead
   FROM (
     SELECT CAST(l.celular AS STRING) AS contato, it.contato IS NOT NULL AS interagiu,
       CASE
