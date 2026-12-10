@@ -677,7 +677,9 @@ def test_criar_paciente_dados_genericos_sem_cpf():
     saida, erro = ferramentas_ia.executar("criar_paciente", e, ctx)
     assert not erro and '"id": 6519' in saida and "dados genéricos" in saida and "No dia da consulta" in saida
     d = ts.criar_paciente.call_args.args[0]
-    assert d["cpf"] == "" and d["nascimento"] == "" and d["email"] == "ATUALIZAR111@GMAIL.COM" and d["indicado"] == "DRA. LUCIANA PASSONI" and d["n"] == "886"
+    assert d["cpf"] == "" and d["nascimento"] == "" and d["email"] == "ATUALIZAR111@GMAIL.COM" and d["indicado"] == "DRA. LUCIANA PASSONI"
+    # 10/12/2026 (usuário): endereço em branco, nunca o da clínica
+    assert d["cep"] == "" and d["n"] == "" and d["endereco"] == "" and d["cidade"] == "" and d["uf"] == ""
     assert conv["cadastro_generico"] is True and not ts.buscar_paciente.called
     # sem a flag, CPF vazio é recusado
     saida, erro = ferramentas_ia.executar("criar_paciente", {**e, "dados_genericos": False}, _ctx({"id": "c2"}, ts))
@@ -1751,7 +1753,8 @@ def test_cadastro_minimo_so_nome_e_cpf(monkeypatch):
     assert "NUNCA peça o celular" in prompt.contexto_lead({"contato": "5519988870470"})   # 10/12: celular vem do MarketZap
     assert "peça também o celular" in prompt.contexto_lead({"contato": ""})
     d = cadastro_minimo.completar({"nome": "ANA SOUZA", "cpf": "12345678909", "nascimento": "", "email": "", "cep": "", "numero": "", "complemento": "", "como_conheceu": ""})
-    assert d["cpf"] == "12345678909" and d["nascimento"] == "" and d["email"] and d["cep"] and d["como_conheceu"]   # 10/12: nascimento em branco
+    assert d["cpf"] == "12345678909" and d["nascimento"] == "" and d["email"] and d["como_conheceu"]   # 10/12: nascimento em branco
+    assert d["cep"] == "" and d["numero"] == ""   # 10/12/2026 (usuário): endereço em branco, nunca o da clínica
     assert cadastro_minimo.completar({"email": "a@b.com"})["email"] == "a@b.com"
 
 
@@ -1791,3 +1794,31 @@ def test_consulta_ja_agendada_agradece_encerra_e_sai_dos_lembretes():
     ctx = ferramentas_ia.Contexto({"contato": "5511999990000"}, "5511999990000", None, None, None, None, gravado.update)
     ferramentas_ia.executar("atualizar_status", {"status": "Consulta já agendada", "data_retorno": ""}, ctx)
     assert gravado["status"] == "Consulta já agendada" and gravado["aberta"] is False and ctx.encerrar is True
+
+
+
+def test_criar_paciente_sem_endereco_e_reserva_se_o_tisaude_recusar():
+    # 10/12/2026 (usuário): "pode deixar vazio mesmo" — o endereço da clínica só entra se o TI Saúde recusar o cadastro sem endereço
+    from celeste.ferramentas import tisaude
+    ts = MagicMock(); ts.buscar_paciente.return_value = None
+    ts.criar_paciente.side_effect = [tisaude.TiSaudeErro("POST /paciente/salvar: HTTP 422 {'error': 'cep'}"), {"id": 7001}]
+    conv = {"id": "c1"}; ctx = _ctx(conv, ts); ctx.atualizar = lambda campos: conv.update(campos)
+    ctx.viacep = lambda cep: {"endereco": "AV REP DO LIBANO", "bairro": "VILA NOVA CONCEICAO", "cidade": "SAO PAULO", "uf": "SP"} if cep == "04502001" else {}
+    e = {"nome": "Maria Aparecida Souza", "cpf": "", "nascimento": "", "sexo": "Feminino", "email": "", "como_conheceu": "", "cep": "", "numero": "",
+         "complemento": "", "responsavel": "", "parentesco_responsavel": "", "cpf_responsavel": "", "dados_genericos": True}
+    saida, erro = ferramentas_ia.executar("criar_paciente", e, ctx)
+    assert not erro and '"id": 7001' in saida
+    primeira, segunda = (c.args[0] for c in ts.criar_paciente.call_args_list)
+    assert primeira["cep"] == "" and primeira["endereco"] == ""
+    assert segunda["cep"] == "04502001" and segunda["n"] == "886" and segunda["cidade"] == "SAO PAULO"
+    assert conv["endereco_reserva_usado"] is True
+
+
+def test_tisaude_criar_paciente_aceita_endereco_vazio():
+    from celeste.ferramentas import tisaude
+    ts = tisaude.TiSaude.__new__(tisaude.TiSaude)
+    enviados = {}
+    ts._req = lambda m, c, *, params=None, data=None, **kw: (enviados.update(data) or {"id": 7002})
+    r = ts.criar_paciente({"nome": "Maria Souza", "cpf": "", "nascimento": "", "sexo": "Feminino", "celular": "11999990000", "email": "a@b",
+                           "indicado": "DRA. LUCIANA PASSONI", "cep": "", "n": ""})
+    assert r["id"] == 7002 and enviados["cep"] == "" and enviados["endereco"] == "" and enviados["uf"] == ""

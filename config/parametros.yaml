@@ -411,8 +411,9 @@ cadastro_generico:                      # lead que, depois de UMA insistência, 
   nascimento: ""                         # 10/12/2026 (clínica): EM BRANCO, nunca data genérica (a 01/01/2001 aparecia como 25 anos no TI Saúde; testado: o TI Saúde aceita vazio)
   email: "ATUALIZAR111@GMAIL.COM"
   indicado: "DRA. LUCIANA PASSONI"       # "encaminhado por"
-  cep: "04502001"                        # endereço da própria clínica
-  numero: "886"
+  cep: ""                                # 10/12/2026 (usuário): endereço EM BRANCO, nunca o da clínica ("pode deixar vazio mesmo")
+  numero: ""
+  endereco_reserva: {cep: "04502001", numero: "886"}   # só se o TI Saúde recusar o cadastro sem endereço (o da clínica, como antes)
   complemento: ""
   cpf: ""                                # CPF não é obrigatório no TI Saúde: fica vazio (testado 13/10: cria pacientes distintos)
   aviso_ao_lead: "No dia da consulta, a recepção vai precisar dos seus dados completos para finalizar o cadastro, tá bom?"

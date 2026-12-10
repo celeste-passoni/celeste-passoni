@@ -185,8 +185,7 @@ class TiSaude:
         email, indicado, cep, n, apt, endereco, bairro, cidade, uf; opcionais para menor de idade:
         responsavel, parentesco_responsavel, cpf_responsavel.
         """
-        obrig = ["nome", "sexo", "celular", "email", "indicado", "cep", "n", "endereco",
-                 "bairro", "cidade", "uf"]   # 10/12/2026: nascimento pode ir em branco (cadastro simplificado; o TI Saúde aceita)
+        obrig = ["nome", "sexo", "celular", "email", "indicado"]   # 10/12/2026: nascimento e endereço podem ir em branco (cadastro simplificado)
         faltando = [k for k in obrig if not str(dados.get(k, "")).strip()]
         if faltando:
             raise ValueError(f"campos obrigatórios ausentes: {faltando}")
@@ -200,13 +199,13 @@ class TiSaude:
             "celular": _so_digitos(dados["celular"])[-11:],
             "email": dados["email"].strip(),
             "indicado": dados["indicado"].strip().upper(),
-            "cep": _so_digitos(dados["cep"]),
-            "n": str(dados["n"]).strip(),
+            "cep": _so_digitos(dados.get("cep")),
+            "n": str(dados.get("n") or "").strip(),
             "apt": str(dados.get("apt", "")).strip(),
-            "endereco": dados["endereco"].strip().upper(),
-            "bairro": dados["bairro"].strip().upper(),
-            "cidade": dados["cidade"].strip().upper(),
-            "uf": dados["uf"].strip().upper(),
+            "endereco": str(dados.get("endereco") or "").strip().upper(),
+            "bairro": str(dados.get("bairro") or "").strip().upper(),
+            "cidade": str(dados.get("cidade") or "").strip().upper(),
+            "uf": str(dados.get("uf") or "").strip().upper(),
             "convenio": 1,  # PARTICULAR (campo correto; idConvenioCliente é ignorado)
         }
         if cpf:

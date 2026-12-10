@@ -371,7 +371,8 @@ def _executar(nome: str, e: dict, ctx: Contexto) -> Any:
         for p in (ctx.conversa.get("pacientes_adicionais") or []):   # segunda pessoa já cadastrada nesta conversa
             if p.get("nome") and _mesma_pessoa(p["nome"], e["nome"]):
                 return {"id": p["id"], "aviso": f"{p['nome']} já tem cadastro nesta conversa; use este id"}
-        end = ctx.viacep(e["cep"])
+        sem_endereco = not re.sub(r"\D", "", e.get("cep") or "")   # 10/12/2026 (usuário): sem CEP do lead, o endereço fica em branco
+        end = {"endereco": "", "bairro": "", "cidade": "", "uf": ""} if sem_endereco else ctx.viacep(e["cep"])
         if not end:
             raise ValueError("CEP inválido: peça ao lead para conferir o CEP")
         if _menor(e["nascimento"]) and not (e.get("responsavel") and e.get("cpf_responsavel")):
@@ -382,11 +383,22 @@ def _executar(nome: str, e: dict, ctx: Contexto) -> Any:
             return {"id": existente["id"], "aviso": f"este CPF já está cadastrado como {existente.get('nome')}; use este id para agendar (não criei cadastro novo)"}
         if cadastro_minimo.passaporte(e):   # 10/12/2026: o TI Saúde não tem campo de passaporte na API; vai na observação do agendamento para a recepção
             ctx.atualizar({"passaporte": cadastro_minimo.passaporte(e)})
-        p = ctx.ts.criar_paciente({"nome": e["nome"], "cpf": e.get("cpf", ""), "nascimento": e["nascimento"], "sexo": e.get("sexo") or "Feminino",
-                                   "celular": cadastro_minimo.celular(e, ctx.telefone), "email": e["email"], "indicado": e["como_conheceu"], "cep": e["cep"],
-                                   "n": e["numero"], "apt": e.get("complemento", ""), **end,
-                                   "responsavel": e.get("responsavel", ""), "parentesco_responsavel": e.get("parentesco_responsavel", ""),
-                                   "cpf_responsavel": e.get("cpf_responsavel", "")})
+        dados_tis = {"nome": e["nome"], "cpf": e.get("cpf", ""), "nascimento": e["nascimento"], "sexo": e.get("sexo") or "Feminino",
+                     "celular": cadastro_minimo.celular(e, ctx.telefone), "email": e["email"], "indicado": e["como_conheceu"], "cep": e["cep"],
+                     "n": e["numero"], "apt": e.get("complemento", ""), **end,
+                     "responsavel": e.get("responsavel", ""), "parentesco_responsavel": e.get("parentesco_responsavel", ""),
+                     "cpf_responsavel": e.get("cpf_responsavel", "")}
+        try:
+            p = ctx.ts.criar_paciente(dados_tis)
+        except ts.TiSaudeErro as erro:
+            reserva = (config.parametros().get("cadastro_generico") or {}).get("endereco_reserva") or {}
+            end_reserva = ctx.viacep(reserva["cep"]) if sem_endereco and reserva.get("cep") else None
+            if not end_reserva:
+                raise
+            # o TI Saúde recusou o cadastro sem endereço: vai com o da clínica (como antes de 10/12/2026) para o agendamento não travar
+            logging.getLogger(__name__).warning("TI Saúde recusou paciente sem endereço (%s); usando o endereço de reserva", erro)
+            p = ctx.ts.criar_paciente({**dados_tis, "cep": reserva["cep"], "n": reserva.get("numero", ""), **end_reserva})
+            ctx.atualizar({"endereco_reserva_usado": True})
         _registrar_paciente(ctx, p["id"], e["nome"], confirmado=False, cadastro_generico=bool(e.get("dados_genericos")))
         if e.get("dados_genericos"):
             return {"id": p["id"], "aviso": "cadastro feito com dados genéricos e sem CPF; depois de agendar, avise o lead: " + str((config.parametros().get("cadastro_generico") or {}).get("aviso_ao_lead", ""))}
