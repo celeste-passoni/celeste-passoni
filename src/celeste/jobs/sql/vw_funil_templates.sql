@@ -322,7 +322,7 @@ SELECT
   ma.data_marcacao,
   ma.data_consulta,
   ma.contato IS NOT NULL AND DATE_TRUNC(ma.data_consulta, MONTH) = DATE_TRUNC(ma.data_marcacao, MONTH) AS consulta_no_mes_da_marcacao,
-  ma.contato IS NOT NULL AND ma.data_consulta < CURRENT_DATE('America/Sao_Paulo') AS consulta_decorrida,
+  ma.contato IS NOT NULL AND (ma.data_consulta < CURRENT_DATE('America/Sao_Paulo') OR COALESCE(ma.compareceu, FALSE)) AS consulta_decorrida,   -- 09/12: consulta de hoje já atendida conta como decorrida (senão comparecimentos > decorridas)
   COALESCE(ma.compareceu, FALSE) AS compareceu,
   ma.data_comparecimento,
   COALESCE(vl.teve_venda, FALSE) AS teve_venda,
@@ -370,7 +370,7 @@ SELECT
   FALSE, FALSE, ml.contato IS NOT NULL, ml.qtd,                               -- com_interesse … mensagens_do_lead (texto_livre: o lead escreveu para a Celeste)
   TRUE, ms.data_marcacao, ms.data_consulta,
   DATE_TRUNC(ms.data_consulta, MONTH) = DATE_TRUNC(ms.data_marcacao, MONTH),
-  ms.data_consulta < CURRENT_DATE('America/Sao_Paulo'),
+  ms.data_consulta < CURRENT_DATE('America/Sao_Paulo') OR COALESCE(ms.compareceu, FALSE),
   COALESCE(ms.compareceu, FALSE), ms.data_comparecimento,
   COALESCE(vl.teve_venda, FALSE), vl.data_venda, COALESCE(vl.faturamento, 0),
   CURRENT_DATE('America/Sao_Paulo'), CURRENT_TIMESTAMP(), CAST(NULL AS DATE)
