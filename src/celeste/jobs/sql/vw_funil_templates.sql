@@ -359,11 +359,15 @@ UNION ALL
 -- template antes (indicação, contato liberado pela equipe, lead que escreveu sozinho). Etapa T1 (codigo_fluxo 'Sem template');
 -- chamado e disponibilizado FALSE (não mudam chamados nem disponibilizados), marcou TRUE.
 SELECT
-  ms.contato, COALESCE(sl.status_lead, 'Agendado'), d.data_disponibilizacao, DATE_TRUNC(d.data_disponibilizacao, MONTH),
+  ms.contato, COALESCE(sl.status_lead, 'Agendado'),
+  COALESCE(d.data_disponibilizacao, DATE(ml.primeira, 'America/Sao_Paulo'), ms.data_marcacao),   -- 09/12: fora da base, a data é o 1º contato do lead (entra no filtro do mês)
+  DATE_TRUNC(COALESCE(d.data_disponibilizacao, DATE(ml.primeira, 'America/Sao_Paulo'), ms.data_marcacao), MONTH),
   'T1', 1, 'Sem template', NULL, NULL, NULL, NULL, NULL, NULL,               -- etapa … envio_na_etapa (09/12: na coluna T1 do Power BI, que só tem T1–T3; codigo_fluxo identifica)
-  FALSE, FALSE, NULL, NULL, NULL, NULL,                                        -- disponibilizado … status_entrega
+  FALSE, FALSE, NULL,
+  COALESCE(DATE(ml.primeira, 'America/Sao_Paulo'), ms.data_marcacao), DATE_TRUNC(COALESCE(DATE(ml.primeira, 'America/Sao_Paulo'), ms.data_marcacao), MONTH),
+  NULL,                                                                        -- disponibilizado … status_entrega (data_envio = 1º contato; chamado continua FALSE)
   FALSE, FALSE, FALSE, FALSE, NULL, NULL, NULL, NULL,                          -- entregue … tipo_resposta
-  FALSE, FALSE, FALSE, NULL,                                                   -- com_interesse … mensagens_do_lead
+  FALSE, FALSE, ml.contato IS NOT NULL, ml.qtd,                               -- com_interesse … mensagens_do_lead (texto_livre: o lead escreveu para a Celeste)
   TRUE, ms.data_marcacao, ms.data_consulta,
   DATE_TRUNC(ms.data_consulta, MONTH) = DATE_TRUNC(ms.data_marcacao, MONTH),
   ms.data_consulta < CURRENT_DATE('America/Sao_Paulo'),
@@ -374,4 +378,5 @@ FROM marc_lead ms
 LEFT JOIN disp d ON d.contato = ms.contato
 LEFT JOIN venda_lead vl ON vl.contato = ms.contato
 LEFT JOIN status_lead sl ON sl.contato = ms.contato
+LEFT JOIN (SELECT contato, MIN(recebido_em) AS primeira, COUNT(*) AS qtd FROM msgs_lead GROUP BY contato) ml ON ml.contato = ms.contato
 WHERE ms.contato NOT IN (SELECT contato FROM marc_atrib)
