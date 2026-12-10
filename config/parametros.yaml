@@ -597,8 +597,8 @@ disparos:
   # 07/12/2026 (clínica): a esteira roda em duas RODADAS por dia, todos os dias, sem separar por final do celular. O lead entra na
   # primeira rodada depois de completar 24 h corridas da criação. Cada rodada fica aberta `rodada_duracao_horas` (o Cloud Scheduler
   # chama o job várias vezes dentro dela: dá conta do volume e tenta de novo quem estava em conversa ao vivo com a recepção).
-  rodadas: [11, 20]
-  rodada_duracao_horas: 2
+  rodadas: [11, "19:30"]                # 10/12/2026 (clínica): a rodada da noite começa às 19h30, todos os dias (era 20h)
+  rodada_duracao_horas: 2.5             # 11h–13h30 e 19h30–22h (o Scheduler chama até 12h50 e 21h50); antes 2 h
   divisao_por_final:                    # só o ESTOQUE do primeiro dia é dividido: metade às 11h, metade às 20h. Fora destas datas, sem divisão
     "2026-12-08": { 11: [0, 1], 20: [2, 3] }
   recarregar_base_minutos: 90           # a rodada recarrega a base (segmentação, lida na hora) se a última carga tem mais que isto

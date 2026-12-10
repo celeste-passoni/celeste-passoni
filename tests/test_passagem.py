@@ -28,17 +28,22 @@ def test_base_vem_da_segmentacao_so_com_os_finais_da_celeste():
     assert not base_leads.no_escopo(None, p)
 
 
-def test_rodadas_das_11h_e_das_20h_todos_os_dias():
+def test_rodadas_das_11h_e_das_19h30_todos_os_dias():
     d = config.parametros()["disparos"]
-    assert d["canal"] == "mktzap" and d["rodadas"] == [11, 20]
+    assert d["canal"] == "mktzap" and d["rodadas"] == [11, "19:30"]   # 10/12/2026 (clínica): noite às 19h30 (era 20h)
     assert disparos.rodada_atual(datetime(2026, 12, 8, 11, 0, tzinfo=SP), d) == 11
     assert disparos.rodada_atual(datetime(2026, 12, 8, 12, 50, tzinfo=SP), d) == 11
-    assert disparos.rodada_atual(datetime(2026, 12, 8, 13, 0, tzinfo=SP), d) is None
-    assert disparos.rodada_atual(datetime(2026, 12, 13, 21, 10, tzinfo=SP), d) == 20   # domingo
+    assert disparos.rodada_atual(datetime(2026, 12, 8, 13, 40, tzinfo=SP), d) is None
+    assert disparos.rodada_atual(datetime(2026, 12, 8, 19, 20, tzinfo=SP), d) is None   # o Scheduler chama às 19h00–19h20: recusado
+    assert disparos.rodada_atual(datetime(2026, 12, 8, 19, 30, tzinfo=SP), d) == 19
+    assert disparos.rodada_atual(datetime(2026, 12, 13, 21, 50, tzinfo=SP), d) == 19   # domingo, última passada
+    assert disparos.rodada_atual(datetime(2026, 12, 13, 22, 0, tzinfo=SP), d) is None
+    antigo = dict(d, rodadas=[11, 20], rodada_duracao_horas=2)
+    assert disparos.rodada_atual(datetime(2026, 12, 13, 21, 10, tzinfo=SP), antigo) == 20
 
 
 def test_so_o_estoque_do_primeiro_dia_e_dividido_por_final():
-    d = config.parametros()["disparos"]
+    d = dict(config.parametros()["disparos"], rodadas=[11, 20], rodada_duracao_horas=2)   # como era em 08/12/2026
     assert disparos.finais_da_rodada(datetime(2026, 12, 8, 11, 5, tzinfo=SP), d) == {0, 1}
     assert disparos.finais_da_rodada(datetime(2026, 12, 8, 20, 5, tzinfo=SP), d) == {2, 3}
     assert disparos.finais_da_rodada(datetime(2026, 12, 9, 11, 5, tzinfo=SP), d) is None    # do segundo dia em diante: sem divisão

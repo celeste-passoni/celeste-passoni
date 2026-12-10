@@ -33,13 +33,22 @@ class Decisao:
     novo_ciclo: int = 1      # nº do ciclo em que este envio acontece
 
 
+def _inicio_min(h) -> int:
+    """Início de uma rodada em minutos do dia: 11 → 660; "19:30" → 1170 (10/12/2026: rodada da noite às 19h30)."""
+    hh, _, mm = str(h).partition(":")
+    return int(hh) * 60 + int(mm or 0)
+
+
 def rodada_atual(agora: Optional[datetime] = None, d: Optional[dict] = None) -> Optional[int]:
-    """07/12/2026 (clínica): a esteira roda em RODADAS (`disparos.rodadas`, ex.: [11, 20]), cada uma com `rodada_duracao_horas`
-    para dar conta do volume e das novas tentativas de quem estava em conversa ao vivo. Devolve a hora da rodada em curso, ou None."""
+    """07/12/2026 (clínica): a esteira roda em RODADAS (`disparos.rodadas`, ex.: [11, "19:30"]), cada uma com `rodada_duracao_horas`
+    (aceita fração, ex.: 2.5) para dar conta do volume e das novas tentativas de quem estava em conversa ao vivo. Devolve a HORA
+    da rodada em curso (19 para "19:30"), ou None."""
     d = d or config.parametros()["disparos"]
     agora = agora or datetime.now(FUSO)
-    dur = max(1, int(d.get("rodada_duracao_horas") or 1))
-    return next((int(h) for h in (d.get("rodadas") or []) if int(h) <= agora.hour < int(h) + dur), None)
+    dur = max(1.0, float(d.get("rodada_duracao_horas") or 1))
+    agora_min = agora.hour * 60 + agora.minute
+    return next((_inicio_min(h) // 60 for h in (d.get("rodadas") or [])
+                 if _inicio_min(h) <= agora_min < _inicio_min(h) + dur * 60), None)
 
 
 def dentro_do_horario(agora: Optional[datetime] = None, d: Optional[dict] = None) -> bool:
@@ -111,11 +120,11 @@ def no_estoque(lead: dict, agora: Optional[datetime] = None, d: Optional[dict] =
     quem completa as 24 h ao longo do dia vai na rodada seguinte, qualquer que seja o final do celular."""
     d = d or config.parametros()["disparos"]
     agora = (agora or datetime.now(FUSO)).astimezone(FUSO)
-    rodadas = [int(h) for h in (d.get("rodadas") or [])]
+    rodadas = [_inicio_min(h) for h in (d.get("rodadas") or [])]
     criado = lead.get("lead_created_at")
     if not rodadas or not criado:
         return True
-    primeira = agora.replace(hour=min(rodadas), minute=0, second=0, microsecond=0)
+    primeira = agora.replace(hour=min(rodadas) // 60, minute=min(rodadas) % 60, second=0, microsecond=0)
     return _dt(criado) + timedelta(hours=24) <= primeira
 
 

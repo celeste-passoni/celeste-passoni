@@ -164,10 +164,11 @@ def test_recontato_por_objecao():
 def test_horario_de_disparo():
     from zoneinfo import ZoneInfo
     sp = ZoneInfo("America/Sao_Paulo")
-    # 07/12/2026 (clínica): rodadas das 11h e das 20h, todos os dias, cada uma aberta por 2 h
+    # 07/12/2026 (clínica): rodadas das 11h e da noite, todos os dias. 10/12/2026: noite às 19h30, aberta por 2,5 h
+    assert not disparos.dentro_do_horario(datetime(2026, 12, 8, 19, 10, tzinfo=sp)) and disparos.dentro_do_horario(datetime(2026, 12, 8, 19, 30, tzinfo=sp))
     assert disparos.dentro_do_horario(datetime(2026, 12, 8, 11, 0, tzinfo=sp)) and disparos.dentro_do_horario(datetime(2026, 12, 8, 12, 59, tzinfo=sp))
     assert disparos.dentro_do_horario(datetime(2026, 12, 8, 21, 30, tzinfo=sp))
-    assert not disparos.dentro_do_horario(datetime(2026, 12, 8, 10, 0, tzinfo=sp)) and not disparos.dentro_do_horario(datetime(2026, 12, 8, 13, 0, tzinfo=sp))
+    assert not disparos.dentro_do_horario(datetime(2026, 12, 8, 10, 0, tzinfo=sp)) and not disparos.dentro_do_horario(datetime(2026, 12, 8, 13, 30, tzinfo=sp))
     assert not disparos.dentro_do_horario(datetime(2026, 12, 8, 22, 0, tzinfo=sp))
     assert disparos.dentro_do_horario(datetime(2026, 12, 12, 11, 30, tzinfo=sp)) and disparos.dentro_do_horario(datetime(2026, 12, 13, 20, 5, tzinfo=sp))   # sábado e domingo
     # sem rodadas, vale a faixa de horário de antes
