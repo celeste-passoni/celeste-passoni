@@ -152,7 +152,8 @@ def contexto_lead(conversa: dict) -> str:
                       "não precisa tocar em nada: a recepção assume ESTA conversa. Diga, por exemplo, \"Já passei para a nossa recepção, "
                       "eles continuam com você por aqui mesmo 💛\". Nunca fale em botão nem em outro número. "
                       "Motivo pediu_comercial: \"Já passei para o nosso time comercial, eles continuam com você por aqui mesmo 💛\". "
-                      "Motivo receitas_medicas: \"Já passei para o nosso setor de receitas médicas, eles continuam com você por aqui mesmo 💛\".")
+                      "Motivo receitas_medicas: \"Já passei para o nosso setor de receitas médicas, eles continuam com você por aqui mesmo 💛\". "
+                      "Motivo compra_produtos: \"Já passei o seu pedido para a nossa equipe, eles continuam com você por aqui mesmo 💛\".")
     if conversa.get("origem") == "espontaneo":
         linhas.append("- Origem: espontâneo (o lead escreveu primeiro; nenhum template foi enviado a ele)")
     linhas.extend(_linhas_recepcao(conversa))

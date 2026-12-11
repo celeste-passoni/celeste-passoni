@@ -669,7 +669,7 @@ def test_finalizar_aceita_atendimento_com_a_celeste_de_responsavel():
 
 def test_encaminhamento_vai_para_o_setor_do_motivo():
     """09/12/2026 (clínica): comercial → Comercial - Closer; receita → Receitas médicas; o resto → Comercial - resgate."""
-    for motivo, setor in (("pediu_comercial", 39396), ("receitas_medicas", 34857), ("paciente_em_tratamento", SETOR_PASSAGEM), (None, SETOR_PASSAGEM)):
+    for motivo, setor in (("pediu_comercial", 39396), ("receitas_medicas", 34857), ("compra_produtos", 32140), ("paciente_em_tratamento", SETOR_PASSAGEM), (None, SETOR_PASSAGEM)):
         mz = MZ([_atendimento(10, setor=SETOR_CELESTE)])
         r = _canal(mz).passar_para_equipe("5511999990000", motivo)
         assert r["setor"] == setor and ("setor", "1-10", setor) in mz.chamadas
