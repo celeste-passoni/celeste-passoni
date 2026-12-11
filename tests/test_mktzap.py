@@ -112,6 +112,17 @@ def test_janela_realmente_fechada_desiste_depois_das_esperas():
     assert esperas == list(ESPERAS_JANELA_S)
 
 
+def test_erro_generico_logo_depois_do_clique_tambem_espera():
+    """11/12/2026 (caso Edvaldo): o MarketZap devolveu 500 "Ocorreu um erro no envio da mensagem" no mesmo segundo do clique."""
+    from celeste.ferramentas.mktzap import MktZap
+    erro = {"success": False, "code": 500, "description": "Ocorreu um erro no envio da mensagem.\n  Se o problema persistir, entre em contato com o nosso suporte."}
+    respostas = iter([Resp(500, erro), Resp(200, {"success": True})])
+    esperas = []
+    http = HTTP([_token(), ("POST", "/send-message-waent", lambda kw: next(respostas))])
+    MktZap(session=http, dormir=esperas.append).enviar_texto(10, "Tudo bem. Até mais!")
+    assert esperas == [3.0]
+
+
 def test_outro_403_nao_espera():
     from celeste.ferramentas.mktzap import MktZap, MktZapErro
     esperas = []

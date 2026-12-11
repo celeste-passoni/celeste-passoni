@@ -54,8 +54,13 @@ def telefone_do_atendimento(h: dict) -> Optional[str]:
 ESPERAS_JANELA_S = (3.0, 5.0, 8.0, 10.0)
 
 
-def _janela_ainda_fechada(caminho: str, dados: Any) -> bool:
-    return caminho.endswith("/send-message-waent") and "janela de conversa livre" in str(dados)
+def _janela_ainda_fechada(caminho: str, status: int, dados: Any) -> bool:
+    """403 "janela de conversa livre" ou, 11/12/2026 (caso Edvaldo, clique às 14h02min51s e as 3 tentativas em 6 s), 500 genérico
+    "Ocorreu um erro no envio da mensagem": as duas recusas aparecem quando a resposta sai antes de o MarketZap registrar a do lead."""
+    if not caminho.endswith("/send-message-waent"):
+        return False
+    texto = str(dados)
+    return (status == 403 and "janela de conversa livre" in texto) or (status == 500 and "erro no envio da mensagem" in texto)
 
 
 class MktZap:
@@ -94,7 +99,7 @@ class MktZap:
                 self.dormir(espera)
                 continue
             dados = r.json() if r.content else {}
-            if r.status_code == 403 and _janela_ainda_fechada(caminho, dados) and esperas_janela:
+            if _janela_ainda_fechada(caminho, r.status_code, dados) and esperas_janela:
                 # 11/12/2026 (caso ***3500): o lead tocou "Encerrar solicitação" e a resposta fixa saiu 3 s depois; o MarketZap
                 # ainda não tinha aberto a janela de 24 h e recusou as 3 tentativas da fila (todas em 2 s). Espera e tenta de novo.
                 espera = esperas_janela.pop(0)
