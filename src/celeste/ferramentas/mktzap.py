@@ -49,6 +49,15 @@ def telefone_do_atendimento(h: dict) -> Optional[str]:
     return None
 
 
+# 11/12/2026: logo depois que o lead responde a um template, o MarketZap pode levar alguns segundos para abrir a janela de 24 h
+# e recusa o envio com 403 ("finalização da janela de conversa livre da Meta"). Esperas entre as novas tentativas (≈ 25 s no total).
+ESPERAS_JANELA_S = (3.0, 5.0, 8.0, 10.0)
+
+
+def _janela_ainda_fechada(caminho: str, dados: Any) -> bool:
+    return caminho.endswith("/send-message-waent") and "janela de conversa livre" in str(dados)
+
+
 class MktZap:
     def __init__(self, session: Optional[requests.Session] = None, dormir: Callable[[float], None] = time.sleep):
         self.http = session or requests.Session()
@@ -72,7 +81,8 @@ class MktZap:
         """Chamada com Bearer; renova o token uma vez em 401 e espera em 429 (limite de requisições não documentado)."""
         renovou = False
         extras = kw.pop("headers", None) or {}
-        for i in range(tentativas):
+        esperas_janela = list(ESPERAS_JANELA_S) if caminho.endswith("/send-message-waent") else []
+        for i in range(tentativas + len(esperas_janela)):
             h = {"Authorization": f"Bearer {self._token()}", **extras}
             r = self.http.request(metodo, f"{self.base}{caminho}", headers=h, timeout=60, **kw)
             if r.status_code == 401 and not renovou:
@@ -84,6 +94,13 @@ class MktZap:
                 self.dormir(espera)
                 continue
             dados = r.json() if r.content else {}
+            if r.status_code == 403 and _janela_ainda_fechada(caminho, dados) and esperas_janela:
+                # 11/12/2026 (caso ***3500): o lead tocou "Encerrar solicitação" e a resposta fixa saiu 3 s depois; o MarketZap
+                # ainda não tinha aberto a janela de 24 h e recusou as 3 tentativas da fila (todas em 2 s). Espera e tenta de novo.
+                espera = esperas_janela.pop(0)
+                log.warning("MarketZap: janela de 24 h ainda fechada em %s; aguardando %.0f s", caminho, espera)
+                self.dormir(espera)
+                continue
             if r.status_code >= 300:
                 raise MktZapErro(f"{metodo} {caminho}: HTTP {r.status_code} {str(dados)[:200]}")
             return dados

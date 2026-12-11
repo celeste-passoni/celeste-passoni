@@ -88,6 +88,39 @@ def test_429_espera_e_tenta_de_novo_mantendo_a_pagina():
     assert len(chamadas) == 2 and all(kw["headers"]["x-page"] == "1" for kw in chamadas)
 
 
+JANELA_FECHADA = {"success": False, "code": 403,
+                  "description": "O envio da mensagem não pode ser realizado devido a finalização da janela de conversa livre da Meta."}
+
+
+def test_envio_espera_a_janela_abrir_depois_do_clique():
+    """11/12/2026 (caso ***3500): o MarketZap recusa por janela fechada nos primeiros segundos depois do clique no botão."""
+    from celeste.ferramentas.mktzap import MktZap
+    respostas = iter([Resp(403, JANELA_FECHADA), Resp(403, JANELA_FECHADA), Resp(200, {"success": True})])
+    esperas = []
+    http = HTTP([_token(), ("POST", "/send-message-waent", lambda kw: next(respostas))])
+    MktZap(session=http, dormir=esperas.append).enviar_texto(10, "Tudo bem. Solicitação encerrada.")
+    assert esperas == [3.0, 5.0]
+    assert len([u for m, u, kw in http.chamadas if "/send-message-waent" in u]) == 3
+
+
+def test_janela_realmente_fechada_desiste_depois_das_esperas():
+    from celeste.ferramentas.mktzap import MktZap, MktZapErro, ESPERAS_JANELA_S
+    esperas = []
+    http = HTTP([_token(), ("POST", "/send-message-waent", lambda kw: Resp(403, JANELA_FECHADA))])
+    with pytest.raises(MktZapErro, match="janela"):
+        MktZap(session=http, dormir=esperas.append).enviar_texto(10, "oi")
+    assert esperas == list(ESPERAS_JANELA_S)
+
+
+def test_outro_403_nao_espera():
+    from celeste.ferramentas.mktzap import MktZap, MktZapErro
+    esperas = []
+    http = HTTP([_token(), ("POST", "/send-message-waent", lambda kw: Resp(403, {"description": "sem permissão"}))])
+    with pytest.raises(MktZapErro):
+        MktZap(session=http, dormir=esperas.append).enviar_texto(10, "oi")
+    assert esperas == []
+
+
 def test_401_renova_o_token_uma_vez():
     from celeste.ferramentas.mktzap import MktZap
     respostas = iter([Resp(401, {}), Resp(200, [])])
