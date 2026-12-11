@@ -16,3 +16,4 @@ pytest-mock==3.14.0
 jinja2>=3.1
 python-multipart>=0.0.9
 markdown>=3.5
+imageio-ffmpeg==0.5.1   # 11/12/2026: converte áudio mp4/m4a do MarketZap para OGG antes da transcrição

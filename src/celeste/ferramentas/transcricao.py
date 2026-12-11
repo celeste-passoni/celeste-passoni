@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import logging
+import os
 import struct
+import subprocess
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 import requests
@@ -109,6 +112,35 @@ def partes_ogg(b: bytes, segundos: float = PARTE_S) -> list[bytes]:
     return saida
 
 
+def _converter_para_ogg(audio: bytes) -> bytes:
+    """Converte qualquer áudio (mp4/m4a/aac/mp3...) para OGG/Opus mono com o ffmpeg do pacote imageio-ffmpeg.
+    Arquivo temporário na entrada porque o mp4 do iPhone guarda o índice no fim (não dá para ler pelo stdin)."""
+    import imageio_ffmpeg
+    with tempfile.TemporaryDirectory() as d:
+        ent, sai = os.path.join(d, "entrada.bin"), os.path.join(d, "saida.ogg")
+        with open(ent, "wb") as f:
+            f.write(audio)
+        r = subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-nostdin", "-loglevel", "error", "-y", "-i", ent, "-vn",
+                            "-ac", "1", "-ar", "16000", "-c:a", "libopus", "-b:a", "24k", sai], capture_output=True, timeout=90)
+        if r.returncode != 0:
+            raise RuntimeError(f"ffmpeg {r.returncode}: {r.stderr[:200]!r}")
+        with open(sai, "rb") as f:
+            return f.read()
+
+
+def para_ogg(audio: bytes) -> bytes:
+    """11/12/2026 (caso Claudinha): pelo MarketZap, áudio do iPhone chega em audio/mp4 e o corte em partes só funciona com OGG;
+    o áudio de 72 s foi inteiro e o serviço recusou ("maximum of 60 seconds"). Tudo que não é OGG é convertido antes.
+    Se a conversão falhar, segue com o original (áudio curto ainda é transcrito pelo detector de formato do serviço)."""
+    if paginas_ogg(audio):
+        return audio
+    try:
+        return _converter_para_ogg(audio)
+    except Exception as e:   # noqa: BLE001
+        log.warning("transcrição: conversão para OGG falhou: %s", e)
+        return audio
+
+
 def _reconhecer(audio: bytes) -> str:
     """Uma chamada síncrona ao Speech-to-Text (até 60 s de áudio)."""
     from google.cloud import speech_v2 as speech
@@ -126,6 +158,7 @@ def transcrever(audio: bytes, mime: str = "audio/ogg") -> str:
     08/12/2026: áudio com mais de 55 s é cortado em partes de 50 s, transcritas em paralelo e juntadas na ordem. Se uma parte
     falhar, o resultado é '' (meia transcrição faria a Celeste responder só a metade do que o lead disse)."""
     try:
+        audio = para_ogg(audio)
         partes = partes_ogg(audio) if duracao_ogg(audio) > LIMITE_SINCRONO_S else [audio]
         if len(partes) == 1:
             return _reconhecer(audio)

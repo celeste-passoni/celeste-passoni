@@ -105,3 +105,43 @@ def test_audio_longo_demais_nao_e_transcrito(monkeypatch):
     monkeypatch.setattr(t, "_reconhecer", lambda a: chamadas.append(1) or "x")
     assert t.transcrever(_ogg(50 * t.MAX_PARTES + 30)) == ""
     assert chamadas == []
+
+
+def test_audio_mp4_longo_e_convertido_para_ogg_e_cortado(monkeypatch):
+    """11/12/2026 (caso Claudinha): áudio do iPhone (audio/mp4) de 72 s ia inteiro e o serviço recusava (máximo 60 s)."""
+    mp4 = b"\0\0\0\x20ftypM4A " + b"x" * 100
+    convertidos = []
+    monkeypatch.setattr(t, "_converter_para_ogg", lambda a: convertidos.append(a) or _ogg(80))
+    vistos = []
+    monkeypatch.setattr(t, "_reconhecer", lambda a: vistos.append(a) or "trecho")
+    assert t.transcrever(mp4, "audio/mp4") == "trecho trecho"
+    assert convertidos == [mp4] and len(vistos) == 2 and all(v.startswith(b"OggS") for v in vistos)
+
+
+def test_ogg_nao_passa_pela_conversao(monkeypatch):
+    monkeypatch.setattr(t, "_converter_para_ogg", lambda a: (_ for _ in ()).throw(AssertionError("não devia converter")))
+    monkeypatch.setattr(t, "_reconhecer", lambda a: "oi")
+    assert t.transcrever(_ogg(10)) == "oi"
+
+
+def test_conversao_que_falha_segue_com_o_original(monkeypatch):
+    mp4 = b"\0\0\0\x20ftypM4A curto"
+    def falha(a):
+        raise RuntimeError("ffmpeg 1")
+    monkeypatch.setattr(t, "_converter_para_ogg", falha)
+    vistos = []
+    monkeypatch.setattr(t, "_reconhecer", lambda a: vistos.append(a) or "oi")
+    assert t.transcrever(mp4, "audio/mp4") == "oi" and vistos == [mp4]
+
+
+def test_conversao_de_verdade_com_ffmpeg():
+    """Sem rede: gera 70 s de silêncio em m4a com o próprio ffmpeg e confere que vira OGG de ~70 s em 2 partes."""
+    import os, subprocess, tempfile
+    import imageio_ffmpeg
+    with tempfile.TemporaryDirectory() as d:
+        m4a = os.path.join(d, "a.m4a")
+        subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i",
+                        "anullsrc=r=44100:cl=mono", "-t", "70", "-c:a", "aac", m4a], check=True, timeout=60)
+        audio = open(m4a, "rb").read()
+    ogg = t.para_ogg(audio)
+    assert ogg.startswith(b"OggS") and 69 < t.duracao_ogg(ogg) < 71 and len(t.partes_ogg(ogg)) == 2
