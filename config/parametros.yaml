@@ -698,6 +698,12 @@ lembretes:
 
 # Templates das rotinas de consulta (aprovados na Meta como UTILITY; conferido em 15/10/2026). Só para consultas agendadas pela Celeste.
 # Rotinas C48/C24/CHOJ: job celeste-rotinas-consulta (src/celeste/jobs/rotinas_consulta.py), aprovado pela clínica em 26/10/2026.
+relatorio_agendamentos:                # 11/12/2026 (Tecnologia): consultas marcadas no dia e no mês por "marcado por", de hora em hora (10h às 00h), pelo número antigo
+  ativo: true
+  destinatarios: ["5511999405671"]     # texto livre: só chega com a janela de 24 h aberta (o destinatário escreve para o número antigo)
+  abrir_por_frente: "Maria Fernanda"   # quem tem as marcações abertas por frente (Perdidos, Canceladas, Orçamento…)
+  dias_a_frente: 240                   # até onde ler a agenda do TI Saúde para achar o que foi marcado hoje
+
 templates_consulta:
   C48:  { nome: consulta_48_horas,            quando: "2 dias antes da consulta, a partir das 10h. Botões: Confirmar presença (grava Confirmado no TI Saúde, agradece e manda o vídeo do profissional) / Preciso remarcar (a Celeste reagenda pela conversa)." }
   C24:  { nome: consulta_confirmar_24_horas,  quando: "Véspera, a partir das 10h, só para quem ainda não confirmou. Mesmos botões." }

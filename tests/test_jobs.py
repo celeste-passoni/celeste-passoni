@@ -614,3 +614,38 @@ def test_achou_caro_fica_fora_dos_lembretes_e_so_e_chamado_depois_de_30_dias():
     assert disparos.decidir(cedo, AGORA) is None                     # 29 dias depois da última mensagem do lead: ainda não
     depois = _lead(status_ia="Achou caro", passo=1, ultimo_template_em=AGORA - timedelta(days=32), ultima_msg_lead_em=AGORA - timedelta(days=31))
     assert disparos.decidir(depois, AGORA).template == "T1"
+
+
+def test_relatorio_agendamentos_regras():
+    """11/12/2026: relatório de consultas marcadas por 'marcado por' (dia e mês), com a Maria Fernanda aberta por frente."""
+    from datetime import date, datetime, timezone
+    from celeste.jobs import relatorio_agendamentos as ra
+    # a rodada da meia-noite fecha o dia anterior; as outras são do próprio dia
+    assert ra.dia_do_relatorio(datetime(2026, 12, 12, 3, 0, tzinfo=timezone.utc)) == date(2026, 12, 11)    # 00h de 12/12 em São Paulo
+    assert ra.dia_do_relatorio(datetime(2026, 12, 11, 13, 0, tzinfo=timezone.utc)) == date(2026, 12, 11)   # 10h
+    assert ra.dia_do_relatorio(datetime(2026, 12, 12, 2, 0, tzinfo=timezone.utc)) == date(2026, 12, 11)    # 23h de 11/12
+    # nomes curtos
+    ap = ra.apelidos(["Maria Fernanda Oliveira Martins", "Celeste Maria", "Ingrid Cassiano", "Ingrid Souza"])
+    assert ap["Maria Fernanda Oliveira Martins"] == "Maria Fernanda" and ap["Celeste Maria"] == "Celeste"
+    assert ap["Ingrid Cassiano"] == "Ingrid Cassiano" and ap["Ingrid Souza"] == "Ingrid Souza"
+    # frente na data da marcação (mesma regra do funil)
+    d = date(2026, 12, 11)
+    per = [{"frente": "Canceladas", "ini": date(2026, 12, 11), "fim": date(2026, 12, 11)},
+           {"frente": "Perdidos", "ini": date(2026, 11, 20), "fim": date(2026, 11, 27)}]
+    assert ra.frente_vigente(per, d) == "Canceladas"                       # na lista hoje
+    assert ra.frente_vigente(per[1:], d) == "Perdidos"                     # saiu há mais de 7 dias: fora de lista = Perdidos
+    assert ra.frente_vigente([], d) == "Perdidos"
+    assert ra.frente_vigente([{"frente": "Orcamento", "ini": date(2026, 12, 1), "fim": date(2026, 12, 8)}], d) == "Orçamento"   # até 7 dias depois
+    assert ra.frente_vigente([{"frente": "Perdidos IA", "ini": date(2026, 12, 1), "fim": d}], d) == "Perdidos"
+    # texto
+    r = {"dia": d, "hoje": {"celeste maria": 6, "maria fernanda oliveira martins": 2}, "frentes_hoje": {"Perdidos": 1, "Canceladas": 1},
+         "mes": {"celeste maria": 16, "maria fernanda oliveira martins": 28, "ingrid cassiano": 49}, "frentes_mes": {"Perdidos": 25, "Canceladas": 3},
+         "nomes": {"celeste maria": "Celeste Maria", "maria fernanda oliveira martins": "Maria Fernanda Oliveira Martins", "ingrid cassiano": "Ingrid Cassiano"},
+         "colab_frentes": "maria fernanda", "base_ate": None}
+    t = ra.montar(r, datetime(2026, 12, 11, 23, 0, tzinfo=timezone.utc))   # 20h em São Paulo
+    assert "11/12, 20h" in t and "*Hoje*" in t and "Celeste: 6" in t and "Total: 8" in t
+    assert "Maria Fernanda: 2 (Perdidos 1 · Canceladas 1)" in t
+    assert "*Dezembro (acumulado)*" in t and "Maria Fernanda: 28 (Perdidos 25 · Canceladas 3)" in t and "Total: 93" in t
+    assert t.index("Ingrid: 49") < t.index("Maria Fernanda: 28") < t.index("Celeste: 16")   # mês em ordem decrescente
+    t = ra.montar({**r, "hoje": {}, "frentes_hoje": {}, "base_ate": date(2026, 12, 9)}, datetime(2026, 12, 12, 3, 0, tzinfo=timezone.utc))
+    assert "fechamento de 11/12" in t and "*Ontem*" in t and "Nenhuma consulta marcada" in t and "sem atualizar desde 09/12" in t
