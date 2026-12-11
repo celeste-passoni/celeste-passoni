@@ -855,6 +855,45 @@ def test_mensagem_que_chega_durante_o_botao_e_respondida(monkeypatch):
     assert not chamadas and "depois_do_botao" not in r
 
 
+def test_duas_respostas_em_paralelo_so_a_primeira_encerra(monkeypatch):
+    """11/12/2026 (caso Ronaldo): duas mensagens em 5 s, duas respostas geradas ao mesmo tempo, dois avisos de passagem e duas transferências."""
+    from datetime import datetime, timedelta, timezone
+    from google.cloud import firestore
+    monkeypatch.setattr(firestore, "Client", MagicMock())
+    from celeste.orquestrador import app as oapp
+    monkeypatch.setattr(oapp.firestore, "transactional", lambda f: f)
+    estado = {"modo": "ia", "aberta": True}
+    ref = MagicMock(); ref.get.side_effect = lambda transaction=None: SimpleNamespace(to_dict=lambda: dict(estado))
+    tx = MagicMock(); tx.set.side_effect = lambda r, d, merge=True: estado.update(d)
+    monkeypatch.setattr(oapp, "db", SimpleNamespace(transaction=lambda: tx))
+    t0 = datetime.now(timezone.utc) - timedelta(seconds=10)
+    # as duas encaminharam (a ferramenta já gravou aberta=False nas duas): a 1ª envia e marca, a 2ª desiste
+    estado["aberta"] = False
+    assert oapp._outra_resposta_assumiu(ref, {"aberta": False}, "v1", True, t0) is None
+    assert estado["encerramento"]["versao"] == "v1"
+    assert "já encerrou" in oapp._outra_resposta_assumiu(ref, {"aberta": False}, "v2", True, t0 + timedelta(seconds=5))
+    assert oapp._outra_resposta_assumiu(ref, {"aberta": False}, "v1", True, t0) is None            # nova tentativa da mesma tarefa passa
+    # a 1ª já fez a passagem (modo humano): a 2ª não envia nem transfere de novo
+    estado["modo"] = "humano"
+    assert "modo IA" in oapp._outra_resposta_assumiu(ref, {"aberta": False}, "v2", True, t0 + timedelta(seconds=5))
+    assert "modo IA" in oapp._outra_resposta_assumiu(ref, {"aberta": True}, "v3", False, t0)
+    # resposta comum gerada enquanto outra registrava o opt-out: não envia
+    estado.update({"modo": "ia", "aberta": False})
+    assert "encerrada por outra" in oapp._outra_resposta_assumiu(ref, {"aberta": True}, "v3", False, t0)
+    # resposta comum que ela mesma fechou a conversa ("Não é lead"): envia
+    assert oapp._outra_resposta_assumiu(ref, {"aberta": False}, "v3", False, t0) is None
+    # encerramento antigo (antes de esta resposta começar) não trava: o lead saiu, voltou e agora é encaminhado
+    estado.update({"aberta": True, "encerramento": {"versao": "v1", "em": t0 - timedelta(minutes=3)}})
+    assert oapp._outra_resposta_assumiu(ref, {"aberta": False}, "v9", True, t0) is None
+    assert estado["encerramento"]["versao"] == "v9"
+    # conversa aberta e em modo IA: resposta comum segue
+    estado.update({"aberta": True, "modo": "ia"})
+    assert oapp._outra_resposta_assumiu(ref, {"aberta": True}, "v10", False, t0) is None
+    # erro na transação: na dúvida, envia
+    monkeypatch.setattr(oapp, "db", SimpleNamespace(transaction=MagicMock(side_effect=RuntimeError("fora do ar"))))
+    assert oapp._outra_resposta_assumiu(ref, {"aberta": True}, "v11", True, t0) is None
+
+
 def test_so_uma_tarefa_responde_cada_mensagem(monkeypatch):
     """10/12/2026 (caso Simone): duas tarefas leram o mesmo clique e mandaram o vídeo duas vezes."""
     from datetime import datetime, timedelta, timezone

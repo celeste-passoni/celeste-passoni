@@ -215,6 +215,10 @@ def responder(p: Pedido):
         return {"ok": True, "ignorado": "regerar"}   # mídia só é marcada como enviada depois do envio real (_atualizar_conversa)
     # 04/12/2026: se esta resposta já ENCERROU a conversa (encaminhou à recepção ou registrou opt-out), ela sai mesmo com mensagem nova:
     # a conversa está fechada, a tarefa seguinte é ignorada e o lead ficaria sem o aviso da passagem (caso real de 04/12)
+    descartar = _outra_resposta_assumiu(ref, conv, p.versao, ctx.encerrar, lido_em)
+    if descartar:   # 11/12/2026 (caso Ronaldo): duas respostas em paralelo; só a primeira envia e faz a passagem
+        log.info("resposta descartada antes do envio (conversa %s): %s", p.conversa_id, descartar)
+        return {"ok": True, "ignorado": descartar}
 
     # Regra da clínica (15/10/2026): no máximo 3 envios seguidos, contando fotos e vídeos. Com mídia, a ordem é
     # 1º balão (anuncia) → mídia → resto do texto. Sem mídia: até 3 balões.
@@ -301,6 +305,39 @@ def responder(p: Pedido):
     elif ctx.encerrar and conv.get("status") == STATUS_JA_AGENDADA:
         _finalizar_no_mktzap(ref, conv, mt, "finalizar_ja_agendada", "consulta já agendada")   # 10/12/2026 (caso Gabriel)
     return {"ok": True, "enviado": enviados, "modelo": res.modelo, "custo_usd": round(res.custo_usd, 5)}
+
+
+def _outra_resposta_assumiu(ref, conv: dict, versao: str, encerra: bool, desde: datetime) -> str | None:
+    """11/12/2026 (caso Ronaldo): o lead mandou "Cicatribem" e, 5 s depois, "Dois frasco". Cada mensagem abriu uma tarefa; as duas
+    geraram ao mesmo tempo, as duas encaminharam, e ele recebeu o aviso da passagem duas vezes (e o atendimento foi transferido duas
+    vezes). A 1ª não foi descartada por causa da regra de 04/12 (quem encerra envia mesmo com mensagem nova) e a 2ª só conferiu se a
+    conversa estava aberta ao COMEÇAR. Agora a conferência se repete logo antes do envio, numa transação:
+    - a conversa saiu do modo IA durante a geração (outra resposta passou para a equipe, ou alguém assumiu pelo painel): não envia;
+    - esta resposta encerra e outra já encerrou depois que esta começou: não envia (quem encerra primeiro deixa a marca `encerramento`);
+    - esta resposta não encerra, mas a conversa foi fechada por outra durante a geração: não envia.
+    Devolve o motivo do descarte ou None (pode enviar). Na dúvida (erro na transação), envia."""
+    agora = datetime.now(timezone.utc)
+
+    @firestore.transactional
+    def _tx(tx) -> str | None:
+        d = ref.get(transaction=tx).to_dict() or {}
+        if d.get("modo", "ia") != "ia":
+            return "conversa saiu do modo IA durante a geração"
+        enc = d.get("encerramento") or {}
+        em = enc.get("em")
+        if encerra:
+            if enc.get("versao") and enc.get("versao") != versao and em and em >= desde:
+                return "outra resposta já encerrou a conversa"
+            tx.set(ref, {"encerramento": {"versao": versao, "em": agora}}, merge=True)
+        elif not d.get("aberta", True) and conv.get("aberta", True):
+            return "conversa encerrada por outra resposta durante a geração"
+        return None
+
+    try:
+        return _tx(db.transaction())
+    except Exception as e:   # noqa: BLE001  — na dúvida, envia (melhor duplicar que deixar o lead sem o aviso)
+        log.warning("conferência antes do envio falhou (conversa %s): %s", ref.id, e)
+        return None
 
 
 def _reivindicar_resposta(ref, ultimo_wamid: str | None, versao: str, validade_s: int = 600) -> bool:
