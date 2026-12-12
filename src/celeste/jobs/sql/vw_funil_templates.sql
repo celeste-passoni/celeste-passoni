@@ -117,11 +117,21 @@ primeira_resp AS (
   GROUP BY wamid
 ),
 agend_celeste AS (   -- 09/12/2026: agendamentos que a própria Celeste registrou (número do agendamento no TI Saúde)
-  SELECT id_agendamento_tisaude AS id_agendamento, CAST(contato AS STRING) AS contato, agendado_em,
-    SAFE.PARSE_DATE('%Y-%m-%d', JSON_VALUE(agendamento, '$.data')) AS data_consulta
-  FROM `vertical-theory-489419-a7.ia_atendimento.conversas`
-  WHERE id_agendamento_tisaude IS NOT NULL AND agendado_em IS NOT NULL AND NOT COALESCE(teste, FALSE)
-  QUALIFY ROW_NUMBER() OVER (PARTITION BY id_agendamento_tisaude ORDER BY agendado_em DESC) = 1
+  -- 12/12/2026 (clínica): + as consultas das OUTRAS pessoas marcadas na mesma conversa (a amiga, o marido), em agendamentos_adicionais.
+  -- O contato é sempre o da CONVERSA (o lead), mesmo que o cadastro da outra pessoa tenha o celular dela: é mais uma consulta do lead.
+  SELECT * FROM (
+    SELECT id_agendamento_tisaude AS id_agendamento, CAST(contato AS STRING) AS contato, agendado_em,
+      SAFE.PARSE_DATE('%Y-%m-%d', JSON_VALUE(agendamento, '$.data')) AS data_consulta
+    FROM `vertical-theory-489419-a7.ia_atendimento.conversas`
+    WHERE id_agendamento_tisaude IS NOT NULL AND agendado_em IS NOT NULL AND NOT COALESCE(teste, FALSE)
+    UNION ALL
+    SELECT SAFE_CAST(JSON_VALUE(x, '$.id') AS INT64), CAST(c.contato AS STRING), SAFE_CAST(JSON_VALUE(x, '$.agendado_em') AS TIMESTAMP),
+      SAFE.PARSE_DATE('%Y-%m-%d', JSON_VALUE(x, '$.data'))
+    FROM `vertical-theory-489419-a7.ia_atendimento.conversas` c, UNNEST(JSON_EXTRACT_ARRAY(c.agendamentos_adicionais)) x
+    WHERE NOT COALESCE(c.teste, FALSE) AND SAFE_CAST(JSON_VALUE(x, '$.id') AS INT64) IS NOT NULL
+  )
+  WHERE agendado_em IS NOT NULL
+  QUALIFY ROW_NUMBER() OVER (PARTITION BY id_agendamento ORDER BY agendado_em DESC) = 1
 ),
 leitura_tisaude AS (   -- hora da última leitura do TI Saúde na base da clínica (~20h30)
   SELECT TIMESTAMP(MAX(data_atualizacao), 'America/Sao_Paulo') AS em FROM `vertical-theory-489419-a7.gold.atendimentos`
@@ -133,14 +143,14 @@ orig_tisaude AS (   -- 12/12/2026: dia original de marcação de cada agendament
 ),
 marc AS (
   -- 09/12/2026 (clínica): a base do TI Saúde é lida ~20h30; o que a Celeste marca depois só entra na leitura seguinte.
-  -- (1) da base: o contato vem do celular do cadastro ou, sem ele (paciente cadastrado depois da leitura), do registro da Celeste
-  --     pelo número do agendamento; (2) marcado pela Celeste DEPOIS da última leitura e ainda fora da base: vale o registro dela
+  -- (1) da base: o contato vem do registro da Celeste pelo número do agendamento (12/12/2026: é o lead da conversa, mesmo quando
+  --     a consulta é de outra pessoa com celular próprio) ou, sem registro, do celular do cadastro; (2) marcado pela Celeste DEPOIS da última leitura e ainda fora da base: vale o registro dela
   --     até a leitura seguinte (aí a base assume; status e cancelamento vêm da base). Comparecimento e venda só pela base.
   -- 12/12/2026: uma linha por AGENDAMENTO (consulta), numeradas por contato na ordem em que foram marcadas.
   SELECT *, ROW_NUMBER() OVER (PARTITION BY contato ORDER BY data_marcacao, marcado_em, id_agendamento) AS ordem
   FROM (
     SELECT
-      COALESCE(CONCAT('55', NULLIF(REGEXP_REPLACE(CAST(a.celular_sem_ddd AS STRING), r'[^0-9]', ''), '')), ac.contato) AS contato,
+      COALESCE(ac.contato, CONCAT('55', NULLIF(REGEXP_REPLACE(CAST(a.celular_sem_ddd AS STRING), r'[^0-9]', ''), ''))) AS contato,
       a.id AS id_agendamento,
       IF(DATE(a.marcacao) >= DATE '2026-12-01' AND o.data_original < DATE(a.marcacao),
          TIMESTAMP(DATETIME(o.data_original, TIME '23:59:59'), 'America/Sao_Paulo'),   -- editado depois: vale o fim do dia original

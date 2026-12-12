@@ -112,6 +112,10 @@ def contexto_lead(conversa: dict) -> str:
     if extras:
         linhas.append("- OUTROS PACIENTES já cadastrados nesta conversa (cada um com o próprio cadastro; para agendar para eles, use o id deles): "
                       + "; ".join(f"{p.get('nome') or '?'} (id {p['id']})" for p in extras))
+    for x in conversa.get("agendamentos_adicionais") or []:   # 12/12/2026: consultas das outras pessoas desta conversa
+        prof_x = {"dra_luciana": "Dra. Luciana Passoni", "dr_lucas": "Dr. Lucas Vieira"}.get(x.get("profissional"), x.get("profissional") or "")
+        linhas.append(f"- CONSULTA DE OUTRA PESSOA marcada nesta conversa (TI Saúde id {x.get('id')}): {x.get('nome') or '?'}, "
+                      f"{_br(x.get('data'))} às {str(x.get('hora') or '')[:5]} com {prof_x}. Para trocar ou desmarcar a dela, use este id.")
     ag = conversa.get("agendamento") or {}
     if conversa.get("id_agendamento_tisaude"):
         ida = conversa["id_agendamento_tisaude"]
@@ -141,11 +145,15 @@ def contexto_lead(conversa: dict) -> str:
                       "O número desta conversa não veio do sistema: peça também o celular com DDD e passe em celular. Ex.: \"Perfeito! Para eu reservar "
                       "o horário, me informa o seu nome completo, o seu celular com DDD e o seu CPF, por gentileza?\"") + " NÃO fale em passaporte nem em "
                       "estrangeiro no pedido; SÓ se o lead disser que é estrangeiro ou que não tem CPF por ser de outro país, peça o número do passaporte "
-                      "(no lugar do CPF) e passe em passaporte. Se a consulta for de outra pessoa "
-                      "(filho, esposa), peça os dados DELA. Paciente menor de idade sem CPF: peça o nome completo e o CPF do responsável e cadastre o menor "
+                      "(no lugar do CPF) e passe em passaporte. Se a consulta for de OUTRA pessoa "
+                      "(amiga, marido, filha; decisão da clínica, 12/12/2026), o cadastro é com os dados DELA e aí o celular ENTRA no pedido, porque "
+                      "o deste WhatsApp é de quem está falando: peça, num balão, o nome completo, o celular com DDD e o CPF dela (ex.: \"Para eu "
+                      "reservar o horário da Márcia, me passa o nome completo, o celular com DDD e o CPF dela, por gentileza?\"; se o nome completo "
+                      "já veio, peça só o celular e o CPF) e passe o número em celular. Se faltar o celular, peça antes de cadastrar; se o lead "
+                      "disser que ela não tem celular próprio ou usa este mesmo WhatsApp, passe celular='mesmo'. Paciente menor de idade sem CPF: peça o nome completo e o CPF do responsável e cadastre o menor "
                       "com responsavel, parentesco_responsavel e cpf_responsavel, CPF dele vazio. Nunca peça data de nascimento, sexo, e-mail, CEP, endereço "
                       "nem como nos conheceu. Nome abreviado ou incompleto: peça por extenso. Ao chamar criar_paciente passe nome, cpf (ou vazio), celular vazio "
-                      "(a não ser que o lead tenha mandado outro número para o paciente), passaporte (ou vazio), o sexo deduzido pelo nome, dados_genericos false e os outros campos vazios (o sistema completa). "
+                      "(paciente que está falando; outra pessoa: o celular dela), passaporte (ou vazio), o sexo deduzido pelo nome, dados_genericos false e os outros campos vazios (o sistema completa). "
                       "Depois de agendar, diga em uma frase que no dia da consulta a recepção completa o cadastro.")
     if conversa.get("canal") == "mktzap":   # 09/12/2026 (caso final 1482): no número oficial não existe botão da recepção
         linhas.append("- CANAL: número oficial da clínica (MarketZap). Ao encaminhar à recepção NÃO existe botão 'Falar com Recepção' e o lead "

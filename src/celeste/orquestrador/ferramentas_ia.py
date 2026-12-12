@@ -22,10 +22,10 @@ FERRAMENTAS: list[dict] = [
          "cpf": {"type": "string", "description": "CPF informado pelo lead (11 dígitos, com ou sem pontuação); vazio se não informou"},
          "nome_completo": {"type": "string", "description": "nome completo informado pelo lead, para desempatar quando o telefone tem vários cadastros; vazio se não tiver"}},
          "required": ["cpf", "nome_completo"], "additionalProperties": False}},
-    {"name": "criar_paciente", "description": "Cria o cadastro do paciente no TI Saúde; nunca para quem já existe. No cadastro simplificado (contexto do lead), basta nome completo e CPF e/ou passaporte (o celular é o do WhatsApp; não peça); os outros campos vão vazios.",
+    {"name": "criar_paciente", "description": "Cria o cadastro do paciente no TI Saúde; nunca para quem já existe. No cadastro simplificado (contexto do lead), basta nome completo e CPF e/ou passaporte; os outros campos vão vazios. Celular: paciente que está falando = o deste WhatsApp (não peça); consulta de OUTRA pessoa (amiga, marido, filha adulta) = o celular DELA, pedido junto com o nome e o CPF.",
      "strict": False, "input_schema": {"type": "object", "properties": {   # 10/12/2026: sem strict (celular e passaporte novos; o limite de gramática da API estourou com a 18ª ferramenta strict)
          "nome": {"type": "string"}, "cpf": {"type": "string"},
-         "celular": {"type": "string", "description": "vazio (= o celular deste WhatsApp); só preencha se o lead mandou espontaneamente outro número para o paciente"},
+         "celular": {"type": "string", "description": "vazio (= o celular deste WhatsApp) quando o paciente é quem está falando. Consulta de OUTRA pessoa (12/12/2026): o celular DELA com DDD, que você pede junto com o nome completo e o CPF; se o lead disser que ela não tem celular próprio ou usa este mesmo WhatsApp, passe 'mesmo'"},
          "passaporte": {"type": "string", "description": "número do passaporte, só para estrangeiro (sem CPF ou além dele); senão vazio"}, "nascimento": {"type": "string", "description": "dd/mm/AAAA"},
          "sexo": {"type": "string", "enum": ["Masculino", "Feminino"]}, "email": {"type": "string"},
          "como_conheceu": {"type": "string", "description": "valor do sistema para 'Encaminhado por' (ex.: CAMPANHA DE MENSAGENS, INSTAGRAM DRA. LUCIANA, GOOGLE)"},
@@ -262,6 +262,23 @@ def _mesma_pessoa(nome_cadastro: str, nome_informado: str) -> bool:
     return mesma_pessoa(nome_cadastro, nome_informado)
 
 
+def _outra_pessoa(conv: dict, nome: str) -> bool:
+    """12/12/2026 (clínica, caso da amiga): o paciente deste cadastro NÃO é quem fala no WhatsApp (a amiga, o marido). Vale quando a
+    conversa já tem o paciente principal (identidade confirmada, mesmo nome da conversa ou consulta já marcada) e o nome é de outra pessoa."""
+    atual, nome_atual = conv.get("id_paciente_tisaude"), conv.get("paciente_tisaude_nome") or ""
+    if not atual or _mesma_pessoa(nome_atual, nome):
+        return False
+    return bool(conv.get("identidade_confirmada") or conv.get("id_agendamento_tisaude") or _mesma_pessoa(nome_atual, conv.get("nome") or ""))
+
+
+def _paciente_adicional(conv: dict, id_paciente: int) -> dict | None:
+    """O paciente é uma das outras pessoas cadastradas nesta conversa e o principal já tem consulta: a consulta dele(a) é ADICIONAL
+    (fica em `agendamentos_adicionais`, sem trocar a consulta de quem fala, que é a dos lembretes e de consultar_agendamento)."""
+    if not conv.get("id_agendamento_tisaude") or str(conv.get("id_paciente_tisaude") or "") == str(id_paciente):
+        return None
+    return next((p for p in (conv.get("pacientes_adicionais") or []) if str(p.get("id")) == str(id_paciente)), None)
+
+
 def _nome_completo_valido(nome: str) -> tuple[bool, str]:
     from celeste.ferramentas.tisaude import nome_completo_valido
     return nome_completo_valido(nome)
@@ -381,6 +398,13 @@ def _executar(nome: str, e: dict, ctx: Contexto) -> Any:
         if isinstance(existente, dict) and existente.get("id"):
             _registrar_paciente(ctx, existente["id"], existente.get("nome"), confirmado=True)
             return {"id": existente["id"], "aviso": f"este CPF já está cadastrado como {existente.get('nome')}; use este id para agendar (não criei cadastro novo)"}
+        cel_informado = str(e.get("celular") or "")
+        if (_outra_pessoa(ctx.conversa, e["nome"]) and not e.get("dados_genericos") and not re.sub(r"\D", "", e.get("cpf_responsavel") or "")
+                and not cadastro_minimo.celular(e, "") and "mesmo" not in cel_informado.lower()):
+            # 12/12/2026 (clínica): cadastro = nome completo, celular e CPF/passaporte. O da amiga não pode sair com o celular do lead.
+            raise ValueError("consulta de outra pessoa: o cadastro precisa do celular DELA com DDD. Peça ao lead (ex.: \"Me passa também o celular "
+                             "dela com DDD, por gentileza?\") e chame criar_paciente de novo com o número em celular; se o lead disser que ela "
+                             "não tem celular próprio ou usa este mesmo WhatsApp, passe celular='mesmo'")
         if cadastro_minimo.passaporte(e):   # 10/12/2026: o TI Saúde não tem campo de passaporte na API; vai na observação do agendamento para a recepção
             ctx.atualizar({"passaporte": cadastro_minimo.passaporte(e)})
         dados_tis = {"nome": e["nome"], "cpf": e.get("cpf", ""), "nascimento": e["nascimento"], "sexo": e.get("sexo") or "Feminino",
@@ -489,10 +513,21 @@ def _executar(nome: str, e: dict, ctx: Contexto) -> Any:
                 if not existente:
                     raise
                 a = existente
-        ctx.atualizar({"id_agendamento_tisaude": a["id"], "status": "Agendado", "agendado_em": datetime.now(timezone.utc),
-                       "agendamento": {"data": e["data"], "hora": e["hora"], "profissional": e["profissional"]},
-                       "cancelada_pela_clinica": None})
+        adicional = _paciente_adicional(ctx.conversa, int(e["id_paciente"]))
+        if adicional:   # 12/12/2026 (clínica): 2ª pessoa na mesma conversa = mais uma consulta da Celeste, sem trocar a de quem fala
+            outras = [x for x in (ctx.conversa.get("agendamentos_adicionais") or []) if str(x.get("id")) != str(a["id"])]
+            ctx.conversa["agendamentos_adicionais"] = outras + [{
+                "id": int(a["id"]), "id_paciente": int(e["id_paciente"]), "nome": adicional.get("nome") or "", "data": e["data"], "hora": e["hora"],
+                "profissional": e["profissional"], "agendado_em": datetime.now(timezone.utc).isoformat()}]
+            ctx.atualizar({"agendamentos_adicionais": ctx.conversa["agendamentos_adicionais"]})
+        else:
+            ctx.atualizar({"id_agendamento_tisaude": a["id"], "status": "Agendado", "agendado_em": datetime.now(timezone.utc),
+                           "agendamento": {"data": e["data"], "hora": e["hora"], "profissional": e["profissional"]},
+                           "cancelada_pela_clinica": None})
         saida = {"id_agendamento": a["id"], "data": e["data"], "hora": e["hora"], "status": ts.STATUS.get(a.get("status"))}
+        if adicional:
+            saida["aviso"] = (f"consulta de {adicional.get('nome') or 'outra pessoa'} marcada (id_agendamento {a['id']}); a consulta de quem fala "
+                              "continua como estava. Confirme ao lead dizendo o nome dela")
         if existente:
             saida["aviso"] = ("esta consulta já estava marcada no sistema para este paciente (uma resposta anterior foi interrompida por "
                               "mensagem nova): confirme ao lead que está agendada; nunca diga que o horário foi ocupado por outra pessoa")
@@ -518,6 +553,12 @@ def _executar(nome: str, e: dict, ctx: Contexto) -> Any:
         if chave not in (ctx.conversa.get("horarios_oferecidos") or []):
             raise ValueError("horário não veio de buscar_horarios")
         a = ctx.ts.reagendar(int(e["id_agendamento"]), date.fromisoformat(e["data"]), e["hora"])
+        extras = list(ctx.conversa.get("agendamentos_adicionais") or [])
+        if any(str(x.get("id")) == str(e["id_agendamento"]) for x in extras):   # 12/12/2026: é a consulta da outra pessoa; a de quem fala não muda
+            extras = [{**x, "data": e["data"], "hora": e["hora"]} if str(x.get("id")) == str(e["id_agendamento"]) else x for x in extras]
+            ctx.conversa["agendamentos_adicionais"] = extras
+            ctx.atualizar({"agendamentos_adicionais": extras})
+            return {"ok": True, "data": a.get("data"), "hora": a.get("hora")}
         ag = dict(ctx.conversa.get("agendamento") or {})   # 26/10/2026: mantém o profissional; nova data zera os lembretes (C48/C24/CHOJ) e a confirmação
         ag.update({"data": e["data"], "hora": e["hora"], "status": "Marcado"})
         ctx.atualizar({"agendamento": ag, "status": "Agendado", "rotinas_consulta": {}, "reagendado_em": datetime.now(timezone.utc),
@@ -532,6 +573,12 @@ def _executar(nome: str, e: dict, ctx: Contexto) -> Any:
         if not e.get("lead_confirmou_apos_solucao"):
             raise ValueError("o lead ainda não confirmou o cancelamento depois da solução oferecida; aguarde a resposta dele")
         ctx.ts.cancelar(int(e["id_agendamento"]), f"{motivo} | oferecido: {solucao}")
+        extras = list(ctx.conversa.get("agendamentos_adicionais") or [])
+        if any(str(x.get("id")) == str(e["id_agendamento"]) for x in extras):   # 12/12/2026: cancelou só a consulta da outra pessoa
+            extras = [x for x in extras if str(x.get("id")) != str(e["id_agendamento"])]
+            ctx.conversa["agendamentos_adicionais"] = extras
+            ctx.atualizar({"agendamentos_adicionais": extras})
+            return {"ok": True, "aviso": "cancelada só a consulta da outra pessoa; a de quem fala continua marcada"}
         ctx.atualizar({"status": "Irá nos retornar", "id_agendamento_tisaude": None, "motivo_cancelamento": motivo, "solucao_oferecida": solucao,
                        "horarios_oferecidos": []})
         return {"ok": True}

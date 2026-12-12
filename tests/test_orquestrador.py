@@ -407,6 +407,44 @@ def test_ferramenta_buscar_paciente_por_cpf_confirma_identidade():
     assert erro and "11 dígitos" in saida
 
 
+def test_consulta_da_amiga_pede_celular_e_conta_como_segunda_consulta():
+    # 12/12/2026 (clínica): cadastro = nome completo, celular e CPF. A lead marcou a dela e pediu para marcar para a amiga:
+    # o cadastro da amiga exige o celular DELA e a consulta dela entra em agendamentos_adicionais (2 consultas da Celeste).
+    ts = MagicMock(); ts.buscar_paciente.return_value = None; ts.criar_paciente.return_value = {"id": 900}
+    ts.buscar_horarios.return_value = [{"data": "2027-01-14", "hora": "17:00"}]
+    ts.agendar_consulta.return_value = {"id": 555, "status": 0}
+    ts.agenda.return_value = []
+    ts.detalhe_agendamento.return_value = {"idPcte": 800, "data": "2027-01-14", "hora": "16:00:00", "status": 0}
+    conv = {"id": "c1", "frente": "leads_perdidos", "contato": "5562985650000", "nome": "Lucia Mundim", "id_paciente_tisaude": 800,
+            "paciente_tisaude_nome": "LUCIA MUNDIM", "id_agendamento_tisaude": 444, "status": "Agendado",
+            "agendamento": {"data": "2027-01-14", "hora": "16:00", "profissional": "dra_luciana"}}
+    ctx = _ctx(conv, ts); ctx.atualizar = lambda campos: conv.update(campos)
+    amiga = {"nome": "Marcia Carneiro de Souza Silveira", "cpf": "39053344705", "celular": "", "passaporte": "", "nascimento": "", "sexo": "Feminino",
+             "email": "", "como_conheceu": "", "cep": "", "numero": "", "complemento": "", "responsavel": "", "parentesco_responsavel": "",
+             "cpf_responsavel": "", "dados_genericos": False}
+    saida, erro = ferramentas_ia.executar("criar_paciente", amiga, ctx)
+    assert erro and "celular DELA" in saida and not ts.criar_paciente.called
+    saida, erro = ferramentas_ia.executar("criar_paciente", {**amiga, "celular": "(62) 98111-2222"}, ctx)
+    assert not erro and '"id": 900' in saida
+    assert ts.criar_paciente.call_args.args[0]["celular"] == "62981112222"            # o celular dela, não o do WhatsApp da lead
+    assert conv["id_paciente_tisaude"] == 800 and conv["pacientes_adicionais"] == [{"id": 900, "nome": "Marcia Carneiro de Souza Silveira"}]
+    ferramentas_ia.executar("buscar_horarios", {"profissional": "dra_luciana", "a_partir_de": "2027-01-14", "dias": 1}, ctx)
+    saida, erro = ferramentas_ia.executar("agendar_consulta", {"id_paciente": 900, "profissional": "dra_luciana", "data": "2027-01-14", "hora": "17:00"}, ctx)
+    assert not erro and '"id_agendamento": 555' in saida and "Marcia" in saida
+    assert conv["id_agendamento_tisaude"] == 444 and conv["agendamento"]["hora"] == "16:00"   # a consulta de quem fala não muda
+    ad = conv["agendamentos_adicionais"]
+    assert len(ad) == 1 and ad[0]["id"] == 555 and ad[0]["id_paciente"] == 900 and ad[0]["data"] == "2027-01-14" and ad[0]["agendado_em"]
+    c = prompt.contexto_lead(conv)
+    assert "CONSULTA DE OUTRA PESSOA" in c and "Marcia" in c and "celular com DDD e o CPF dela" in c
+    # sem celular próprio: 'mesmo' = o número da conversa
+    ts.criar_paciente.return_value = {"id": 901}
+    saida, erro = ferramentas_ia.executar("criar_paciente", {**amiga, "nome": "Joana Pereira Lima", "cpf": "69800545034", "celular": "mesmo"}, ctx)
+    assert not erro and ts.criar_paciente.call_args.args[0]["celular"] == "5511999990000"
+    # cancelar só a da amiga: a da lead continua
+    saida, erro = ferramentas_ia.executar("cancelar", {"id_agendamento": 555, "motivo_do_lead": "x", "solucao_oferecida": "remarcar", "lead_confirmou_apos_solucao": True}, ctx)
+    assert not erro and conv["agendamentos_adicionais"] == [] and conv["id_agendamento_tisaude"] == 444 and conv["status"] == "Agendado"
+
+
 def test_criar_paciente_nao_reaproveita_id_de_outra_pessoa():
     ts = MagicMock(); ts.buscar_paciente.return_value = None; ts.criar_paciente.return_value = {"id": 777}
     conv = {"id": "c1", "id_paciente_tisaude": 4942, "paciente_tisaude_nome": "ARTHUR SPERRY CEZAR FILHO"}
