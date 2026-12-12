@@ -13,6 +13,11 @@
 -- Tempos: minutos até a 1ª resposta; minutos do lead para ESCREVER depois do clique (o clique não conta; contado a partir da
 -- última mensagem da Celeste depois do clique); tempo de resposta da Celeste (a partir da 1ª mensagem do lead não respondida,
 -- sem os lembretes). Os tempos turno a turno estão em vw_eficiencia_tempos.
+-- 12/12/2026 (clínica: "a contagem tem que ser por consultas e não leads"): cada consulta A MAIS marcada no mesmo WhatsApp
+-- (linha 'Consulta adicional' do funil_templates) vira uma linha extra aqui: cópia da linha em que o lead agendou (ou, sem ela,
+-- da linha mais recente do lead), com agendou = TRUE e a data de marcação/consulta daquela consulta, e os tempos em branco.
+-- Contato, rodada e demais colunas são os da linha copiada, então nenhuma contagem distinta de leads muda. No Power BI,
+-- "Agendaram" = CONTAGEM DE LINHAS com agendou = TRUE (não mais contagem distinta de contato).
 -- Gerada pelo espelho (celeste.jobs.espelho), DEPOIS de funil_templates; a fonte é este arquivo no repositório.
 WITH
 inicio AS (SELECT TIMESTAMP('2026-12-08 00:00:00', 'America/Sao_Paulo') AS em),
@@ -139,9 +144,14 @@ funil AS (
 marc_sem_template AS (   -- marcação da Celeste no período que o funil não atribuiu a um template do período
   SELECT contato, MIN(data_marcacao) AS data_marcacao, MIN(data_consulta) AS data_consulta
   FROM `vertical-theory-489419-a7.ia_atendimento.funil_templates`
-  WHERE marcou AND data_marcacao >= DATE '2026-12-08'
+  WHERE marcou AND data_marcacao >= DATE '2026-12-08' AND codigo_fluxo IS DISTINCT FROM 'Consulta adicional'
     AND contato NOT IN (SELECT f.contato FROM funil f WHERE f.marcou AND f.enviado_em >= (SELECT em FROM inicio))
   GROUP BY contato
+),
+consultas_extras AS (   -- 12/12/2026: consultas a mais do mesmo contato (ver cabeçalho)
+  SELECT contato, data_marcacao, data_consulta, ROW_NUMBER() OVER (PARTITION BY contato ORDER BY data_marcacao, data_consulta) AS n
+  FROM `vertical-theory-489419-a7.ia_atendimento.funil_templates`
+  WHERE codigo_fluxo = 'Consulta adicional' AND data_marcacao >= DATE '2026-12-08'
 ),
 linhas AS (
   SELECT j.origem, j.contato, j.codigo, j.template, j.inicio_em,
@@ -164,7 +174,8 @@ linhas AS (
   LEFT JOIN na_janela nj ON nj.origem = j.origem AND nj.contato = j.contato AND nj.inicio_em = j.inicio_em
   LEFT JOIN celeste_antes_da_escrita cae ON cae.contato = j.contato AND cae.inicio_em = j.inicio_em
   LEFT JOIN tempo_celeste tc ON tc.contato = j.contato AND tc.inicio_em = j.inicio_em
-)
+),
+saida AS (
 SELECT
   l.contato,
   l.origem,
@@ -222,3 +233,19 @@ SELECT
   CURRENT_TIMESTAMP() AS calculado_em
 FROM linhas l
 LEFT JOIN conversa_atual ca ON ca.contato = l.contato
+)
+SELECT * FROM saida
+UNION ALL
+-- 12/12/2026: consulta a mais do mesmo contato (ver cabeçalho)
+SELECT s.* REPLACE (
+    TRUE AS agendou, x.data_marcacao AS data_marcacao, x.data_consulta AS data_consulta,
+    IF(FALSE, s.min_ate_resposta, NULL) AS min_ate_resposta,
+    IF(FALSE, s.min_lead_escreve_apos_clique, NULL) AS min_lead_escreve_apos_clique,
+    IF(FALSE, s.min_resposta_celeste_mediana, NULL) AS min_resposta_celeste_mediana,
+    IF(FALSE, s.min_resposta_celeste_max, NULL) AS min_resposta_celeste_max,
+    IF(FALSE, s.respostas_da_celeste, NULL) AS respostas_da_celeste,
+    IF(FALSE, s.mensagens_do_lead, NULL) AS mensagens_do_lead,
+    IF(FALSE, s.mensagens_da_celeste, NULL) AS mensagens_da_celeste)
+FROM consultas_extras x
+JOIN saida s ON s.contato = x.contato
+QUALIFY ROW_NUMBER() OVER (PARTITION BY x.contato, x.n ORDER BY s.agendou DESC, s.enviado_em DESC) = 1

@@ -20,6 +20,16 @@
 -- (automacoes.resgate_leads_diario, frente 'Perdidos IA', D-1), com etapa 'Base', etapa_ordem 99 (fora da matriz T1–T3) e a
 -- coluna data_na_base (1º dia do lead na base naquele mês). "Leads disponibilizados no mês" = quem esteve na base no mês ou
 -- recebeu template no mês. Todas as flags do funil são FALSE nessas linhas.
+-- 12/12/2026 (clínica: "a contagem tem que ser por consultas e não leads"): cada agendamento da Celeste no TI Saúde conta.
+-- A 1ª consulta do contato continua na linha de sempre (a do template que levou a ela, ou 'Sem template'). Cada consulta A MAIS
+-- no mesmo WhatsApp (ex.: a lead marcou também para a mãe) vira uma linha extra, cópia da linha principal do lead com
+-- codigo_fluxo = 'Consulta adicional', marcou = TRUE e os dados daquela consulta; chamado, disponibilizado, entregue, respondeu,
+-- texto_livre e venda ficam FALSE/0 nela, e o contato e as datas de envio/disponibilização são os da linha principal, para
+-- NENHUMA contagem distinta de leads mudar. No Power BI, marcados/agendados/decorridas/comparecimentos = CONTAGEM DE LINHAS
+-- com a coluna TRUE (não mais contagem distinta de contato).
+-- Dia de marcação (mesma data): o TI Saúde troca a data de marcação quando o agendamento é editado (remarcação, confirmação).
+-- Como os ids seguem a ordem de criação, o dia original é a menor data de marcação entre o agendamento e os de id maior
+-- (orig_tisaude). Vale para o que a base mostra como marcado de 01/12/2026 em diante; outubro e novembro ficam como publicados.
 -- Gerada pelo espelho noturno (celeste.jobs.espelho); a fonte é este arquivo no repositório.
 WITH
 etapas AS (
@@ -116,38 +126,56 @@ agend_celeste AS (   -- 09/12/2026: agendamentos que a própria Celeste registro
 leitura_tisaude AS (   -- hora da última leitura do TI Saúde na base da clínica (~20h30)
   SELECT TIMESTAMP(MAX(data_atualizacao), 'America/Sao_Paulo') AS em FROM `vertical-theory-489419-a7.gold.atendimentos`
 ),
+orig_tisaude AS (   -- 12/12/2026: dia original de marcação de cada agendamento (ver cabeçalho)
+  SELECT id, MIN(DATE(marcacao)) OVER (ORDER BY id DESC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS data_original
+  FROM `vertical-theory-489419-a7.gold.atendimentos`
+  WHERE id IS NOT NULL AND DATE(marcacao) >= DATE '2026-10-01'
+),
 marc AS (
   -- 09/12/2026 (clínica): a base do TI Saúde é lida ~20h30; o que a Celeste marca depois só entra na leitura seguinte.
   -- (1) da base: o contato vem do celular do cadastro ou, sem ele (paciente cadastrado depois da leitura), do registro da Celeste
   --     pelo número do agendamento; (2) marcado pela Celeste DEPOIS da última leitura e ainda fora da base: vale o registro dela
   --     até a leitura seguinte (aí a base assume; status e cancelamento vêm da base). Comparecimento e venda só pela base.
-  SELECT
-    COALESCE(CONCAT('55', NULLIF(REGEXP_REPLACE(CAST(a.celular_sem_ddd AS STRING), r'[^0-9]', ''), '')), ac.contato) AS contato,
-    COALESCE(a.marcacao_hora, TIMESTAMP(DATETIME(DATE(a.marcacao), TIME '23:59:59'), 'America/Sao_Paulo')) AS marcado_em,
-    DATE(a.marcacao) AS data_marcacao, DATE(a.data) AS data_consulta, a.status
-  FROM `vertical-theory-489419-a7.gold.atendimentos` a
-  LEFT JOIN agend_celeste ac ON ac.id_agendamento = a.id
-  WHERE UPPER(a.marcadopor) = 'CELESTE MARIA'
-    AND DATE(a.marcacao) >= DATE '2026-10-28'
-    AND a.tipo_procedimento IS DISTINCT FROM 'PC - AVALIAÇÃO'
-    AND NOT REGEXP_CONTAINS(UPPER(COALESCE(a.nome, '')), r'\bTESTE\b')   -- 09/12/2026: agendamento de teste da Celeste ("TESTE API STATUS - APAGAR")
-    AND DATE(a.marcacao) <= CURRENT_DATE('America/Sao_Paulo')   -- até hoje (08/12/2026)
-  UNION ALL
-  SELECT ac.contato, ac.agendado_em, DATE(ac.agendado_em, 'America/Sao_Paulo'), ac.data_consulta, CAST(NULL AS INT64)
-  FROM agend_celeste ac
-  WHERE ac.agendado_em > (SELECT em FROM leitura_tisaude)
-    AND ac.id_agendamento NOT IN (SELECT id FROM `vertical-theory-489419-a7.gold.atendimentos` WHERE id IS NOT NULL)
-),
-marc_lead AS (
-  SELECT contato,
-    MIN(marcado_em) AS marcado_em,
-    MIN(data_marcacao) AS data_marcacao,
-    MAX(data_consulta) AS data_consulta,                         -- a mais recente (segue reagendamentos)
-    LOGICAL_OR(status IN (2, 5)) AS compareceu,
-    MAX(IF(status IN (2, 5), data_consulta, NULL)) AS data_comparecimento
-  FROM marc
+  -- 12/12/2026: uma linha por AGENDAMENTO (consulta), numeradas por contato na ordem em que foram marcadas.
+  SELECT *, ROW_NUMBER() OVER (PARTITION BY contato ORDER BY data_marcacao, marcado_em, id_agendamento) AS ordem
+  FROM (
+    SELECT
+      COALESCE(CONCAT('55', NULLIF(REGEXP_REPLACE(CAST(a.celular_sem_ddd AS STRING), r'[^0-9]', ''), '')), ac.contato) AS contato,
+      a.id AS id_agendamento,
+      IF(DATE(a.marcacao) >= DATE '2026-12-01' AND o.data_original < DATE(a.marcacao),
+         TIMESTAMP(DATETIME(o.data_original, TIME '23:59:59'), 'America/Sao_Paulo'),   -- editado depois: vale o fim do dia original
+         COALESCE(a.marcacao_hora, TIMESTAMP(DATETIME(DATE(a.marcacao), TIME '23:59:59'), 'America/Sao_Paulo'))) AS marcado_em,
+      IF(DATE(a.marcacao) >= DATE '2026-12-01' AND o.data_original < DATE(a.marcacao), o.data_original, DATE(a.marcacao)) AS data_marcacao,
+      DATE(a.data) AS data_consulta, a.status
+    FROM `vertical-theory-489419-a7.gold.atendimentos` a
+    LEFT JOIN agend_celeste ac ON ac.id_agendamento = a.id
+    LEFT JOIN orig_tisaude o ON o.id = a.id
+    WHERE UPPER(a.marcadopor) = 'CELESTE MARIA'
+      AND DATE(a.marcacao) >= DATE '2026-10-28'
+      AND a.tipo_procedimento IS DISTINCT FROM 'PC - AVALIAÇÃO'
+      AND NOT REGEXP_CONTAINS(UPPER(COALESCE(a.nome, '')), r'\bTESTE\b')   -- 09/12/2026: agendamento de teste da Celeste ("TESTE API STATUS - APAGAR")
+      AND DATE(a.marcacao) <= CURRENT_DATE('America/Sao_Paulo')   -- até hoje (08/12/2026)
+    UNION ALL
+    SELECT ac.contato, ac.id_agendamento, ac.agendado_em, DATE(ac.agendado_em, 'America/Sao_Paulo'), ac.data_consulta, CAST(NULL AS INT64)
+    FROM agend_celeste ac
+    WHERE ac.agendado_em > (SELECT em FROM leitura_tisaude)
+      AND ac.id_agendamento NOT IN (SELECT id FROM `vertical-theory-489419-a7.gold.atendimentos` WHERE id IS NOT NULL)
+  )
   WHERE contato NOT IN (SELECT contato FROM teste)
-  GROUP BY contato
+),
+marc_lead AS (   -- a 1ª consulta de cada contato: é a linha do lead no funil (template que levou a ela, status 'Agendado', venda)
+  SELECT contato, marcado_em, data_marcacao, data_consulta,
+    COALESCE(status IN (2, 5), FALSE) AS compareceu,
+    IF(status IN (2, 5), data_consulta, NULL) AS data_comparecimento
+  FROM marc
+  WHERE ordem = 1
+),
+marc_extra AS (   -- 12/12/2026: as demais consultas do mesmo contato (linhas 'Consulta adicional')
+  SELECT contato, data_marcacao, data_consulta,
+    COALESCE(status IN (2, 5), FALSE) AS compareceu,
+    IF(status IN (2, 5), data_consulta, NULL) AS data_comparecimento
+  FROM marc
+  WHERE ordem > 1
 ),
 marc_atrib AS (
   SELECT ml.*, e.wamid
@@ -277,7 +305,8 @@ linhas AS (
   SELECT contato, codigo, NULL, NULL, NULL, NULL, NULL, FALSE, NULL, NULL, NULL, NULL FROM t1_sem_envio
   UNION ALL
   SELECT contato, codigo, NULL, NULL, NULL, NULL, NULL, FALSE, NULL, NULL, NULL, NULL FROM aguardando
-)
+),
+saida AS (
 SELECT
   l.contato,
   COALESCE(sl.status_lead, 'Não contatado') AS status_lead,
@@ -380,3 +409,23 @@ LEFT JOIN venda_lead vl ON vl.contato = ms.contato
 LEFT JOIN status_lead sl ON sl.contato = ms.contato
 LEFT JOIN (SELECT contato, MIN(recebido_em) AS primeira, COUNT(*) AS qtd FROM msgs_lead GROUP BY contato) ml ON ml.contato = ms.contato
 WHERE ms.contato NOT IN (SELECT contato FROM marc_atrib)
+)
+SELECT * FROM saida
+UNION ALL
+-- 12/12/2026: consulta a mais do mesmo contato (ver cabeçalho). Cópia da linha em que o lead marcou, só com os dados da consulta.
+SELECT s.* REPLACE (
+    'Consulta adicional' AS codigo_fluxo,
+    IF(FALSE, s.motivo_envio, NULL) AS motivo_envio, IF(FALSE, s.envio_na_etapa, NULL) AS envio_na_etapa,
+    FALSE AS disponibilizado, FALSE AS chamado, IF(FALSE, s.enviado_em, NULL) AS enviado_em,
+    IF(FALSE, s.status_entrega, NULL) AS status_entrega, FALSE AS entregue, FALSE AS lido, FALSE AS falhou,
+    FALSE AS respondeu, IF(FALSE, s.primeira_resposta_em, NULL) AS primeira_resposta_em,
+    IF(FALSE, s.horas_ate_resposta, NULL) AS horas_ate_resposta, IF(FALSE, s.botao_clicado, NULL) AS botao_clicado,
+    IF(FALSE, s.tipo_resposta, NULL) AS tipo_resposta, FALSE AS com_interesse, FALSE AS sem_interesse, FALSE AS texto_livre,
+    IF(FALSE, s.mensagens_do_lead, NULL) AS mensagens_do_lead,
+    TRUE AS marcou, x.data_marcacao AS data_marcacao, x.data_consulta AS data_consulta,
+    DATE_TRUNC(x.data_consulta, MONTH) = DATE_TRUNC(x.data_marcacao, MONTH) AS consulta_no_mes_da_marcacao,
+    x.data_consulta < CURRENT_DATE('America/Sao_Paulo') OR x.compareceu AS consulta_decorrida,
+    x.compareceu AS compareceu, x.data_comparecimento AS data_comparecimento,
+    FALSE AS teve_venda, IF(FALSE, s.data_venda, NULL) AS data_venda, 0 AS faturamento)
+FROM marc_extra x
+JOIN saida s ON s.contato = x.contato AND s.marcou
