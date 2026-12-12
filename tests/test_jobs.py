@@ -681,3 +681,10 @@ def test_relatorio_agendamentos_soma_o_que_a_base_ainda_nao_tem(monkeypatch):
     assert r["mes"] == {"celeste maria": 3, "maria fernanda oliveira martins": 2}
     assert r["frentes_hoje"] == r["frentes_mes"] == {"Canceladas": 1, "Perdidos": 1} and r["fora_da_base"] == 2
     assert ts.dados_paciente.call_count == 3   # só os de consulta que a base não conhece
+
+
+def test_espelho_poe_na_frente_as_linhas_com_campo_novo():
+    # 12/12/2026: campo que só aparece no fim (nota interna) derrubava a carga das mensagens no BigQuery
+    from celeste.jobs import espelho
+    linhas = [{"a": 1}, {"a": 2}, {"a": 3, "b": None}, {"a": 4, "interna": True}]
+    assert espelho.campos_na_frente(linhas) == [{"a": 1}, {"a": 4, "interna": True}, {"a": 2}, {"a": 3, "b": None}]

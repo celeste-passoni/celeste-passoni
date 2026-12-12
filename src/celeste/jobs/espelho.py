@@ -59,6 +59,21 @@ def _linha(doc) -> dict:
     return d
 
 
+def campos_na_frente(linhas: list[dict]) -> list[dict]:
+    """12/12/2026: o BigQuery deduz o esquema só das primeiras linhas; um campo que aparece pela 1ª vez lá no fim (uma nota interna
+    com `interna`, depois de 10 mil mensagens) derrubava a carga inteira ("No such field") e o funil ficava sem atualizar.
+    As linhas que trazem algum campo ainda não visto vão para a frente; a ordem das demais não muda."""
+    vistos, frente, resto = set(), [], []
+    for l in linhas:
+        novos = {k for k, v in l.items() if v is not None and k not in vistos}
+        if novos:
+            vistos |= novos
+            frente.append(l)
+        else:
+            resto.append(l)
+    return frente + resto
+
+
 def rodar(tabelas: list[str] | None = None) -> dict:
     db = firestore.Client(project=config.PROJETO_GCP)
     bq = bigquery.Client(project=config.PROJETO_GCP, location=LOCALIZACAO)   # 06/11/2026: sem a região, get_job deu 404 transitório no ALTER TABLE
@@ -96,7 +111,7 @@ def rodar(tabelas: list[str] | None = None) -> dict:
                 l["pede_cadastro"] = l.get("direcao") == "celeste" and pede_cadastro(l.get("texto"))
                 l.pop("texto", None)
         job = bq.load_table_from_json(
-            linhas, f"{config.PROJETO_GCP}.{DATASET}.{tabela}",
+            campos_na_frente(linhas), f"{config.PROJETO_GCP}.{DATASET}.{tabela}",
             # WRITE_TRUNCATE + autodetect já recria o esquema inteiro; schema_update_options é inválido com TRUNCATE
             # em tabela sem partição (erro 400 na 1ª rodada, 22/10/2026)
             job_config=bigquery.LoadJobConfig(write_disposition="WRITE_TRUNCATE", autodetect=True))
