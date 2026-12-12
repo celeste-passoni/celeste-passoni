@@ -7,10 +7,12 @@ De hora em hora (10h às 00h) a Celeste manda, pelo número antigo, para os celu
   • as da Maria Fernanda abertas por frente (Perdidos, Canceladas, Orçamento…).
 
 De onde vem cada número:
-  • DIA: lido na hora do TI Saúde (`GET /agenda`, todas as agendas, de hoje em diante), procedimentos de consulta (Dra. Luciana e
-    equipe médica). O TI Saúde troca a data de marcação quando o agendamento é editado (remarcação, confirmação), então o que já
-    existia no BigQuery com data anterior NÃO conta como novo. Paciente de teste (nome com TESTE) fica fora.
-  • MÊS: `gold.atendimentos` do dia 1º até ontem (a mesma base do Power BI, atualizada de madrugada) + o dia lido na hora.
+  • BASE: `gold.atendimentos` (a mesma do Power BI), procedimentos de consulta (Dra. Luciana e equipe médica), sem paciente de teste.
+  • AO VIVO: o que o TI Saúde mostra (`GET /agenda`, todas as agendas, do dia 1º em diante) e a base ainda NÃO conhece, ou seja,
+    marcado depois da última carga dela.
+  • DIA ORIGINAL: o TI Saúde troca a data de marcação quando o agendamento é editado (remarcação, confirmação). Como os ids seguem a
+    ordem de criação, a data original sai da comparação com os agendamentos de id maior (`datas_originais`). Por isso o número de
+    um dia pode ser menor que o do Power BI, que conta a remarcação no dia em que ela foi feita.
   • FRENTE da Maria Fernanda: a mesma regra do funil (frente em que o contato estava na data da marcação, com 7 dias de
     tolerância; fora de qualquer lista = Perdidos), aplicada só às CONSULTAS. `gold.resgate_metricas_diarias` conta também os
     procedimentos que ela marca (ex.: 10/12/2026, uma intradermoterapia na frente Orçamento), por isso não é usada aqui.
@@ -78,59 +80,47 @@ def frente_vigente(periodos: list[dict], dia: date) -> str:
 
 
 # ---------------------------------------------------------------------------------------------------------------- leitura
-def _marcados_no_dia(ts, dia: date, dias_a_frente: int) -> list[dict]:
-    ag = ts._req("GET", "/agenda", params={"dataInicio": dia.isoformat(), "dataFim": (dia + timedelta(days=dias_a_frente)).isoformat()}) or []
-    return [a for a in ag if a.get("idProcedimento") in PROCEDIMENTOS_API and str(a.get("marcacao") or "")[:10] == dia.isoformat()
-            and not a.get("deletado")]
+def _agenda_ao_vivo(ts, dia: date, dias_a_frente: int) -> list[dict]:
+    """Tudo o que o TI Saúde tem na agenda do dia 1º em diante (todas as agendas, todos os procedimentos), lido na hora.
+    Quem foi marcado neste mês só pode ter data de atendimento do dia 1º em diante."""
+    ag = ts._req("GET", "/agenda", params={"dataInicio": dia.replace(day=1).isoformat(), "dataFim": (dia + timedelta(days=dias_a_frente)).isoformat()}) or []
+    return [a for a in ag if not a.get("deletado") and a.get("marcacao")]
 
 
-def _ja_existiam(bq, ids: list[int], dia: date) -> set[int]:
-    """Agendamentos que o BigQuery já conhecia com data de marcação anterior: foram editados hoje, não marcados hoje."""
-    if not ids:
-        return set()
-    q = (f"SELECT id FROM `{PROJETO}.gold.atendimentos` WHERE id IN ({','.join(str(int(i)) for i in ids)}) "
-         f"AND DATE(marcacao) < DATE '{dia.isoformat()}'")
-    return {int(r.id) for r in bq.query(q).result()}
-
-
-def _mes_ate_ontem(bq, dia: date) -> dict[str, int]:
-    q = f"""SELECT marcadopor, COUNT(*) n FROM `{PROJETO}.gold.atendimentos`
-            WHERE DATE(marcacao) >= DATE '{dia.replace(day=1).isoformat()}' AND DATE(marcacao) < DATE '{dia.isoformat()}'
-              AND tipo_procedimento IN UNNEST(@procs) AND NOT REGEXP_CONTAINS(UPPER(COALESCE(nome, '')), r'\\bTESTE\\b')
-              AND marcadopor IS NOT NULL
-            GROUP BY 1"""
+def _base(bq, dia: date) -> list[dict]:
+    """A base do Power BI (gold.atendimentos) desde 45 dias antes do mês: todos os agendamentos (id e dia de marcação servem para
+    achar a data original, ver `datas_originais`) e, nos de consulta, quem marcou e o celular. Paciente de teste sai."""
+    q = f"""SELECT id, DATE(marcacao) d, marcadopor, RIGHT(REGEXP_REPLACE(COALESCE(celular_sem_ddd, ''), r'[^0-9]', ''), 8) f,
+              tipo_procedimento IN UNNEST(@procs) AND marcadopor IS NOT NULL
+                AND NOT REGEXP_CONTAINS(UPPER(COALESCE(nome, '')), r'\\bTESTE\\b') consulta
+            FROM `{PROJETO}.gold.atendimentos`
+            WHERE DATE(marcacao) >= DATE '{(dia.replace(day=1) - timedelta(days=45)).isoformat()}' AND id IS NOT NULL"""
     from google.cloud import bigquery
     job = bq.query(q, job_config=bigquery.QueryJobConfig(query_parameters=[bigquery.ArrayQueryParameter("procs", "STRING", list(PROCEDIMENTOS_GOLD))]))
-    return {r.marcadopor: int(r.n) for r in job.result()}
+    return [{"id": int(r.id), "dia": r.d, "marcadopor": r.marcadopor, "final8": r.f, "consulta": bool(r.consulta)} for r in job.result()]
 
 
-def _frentes_mes_ate_ontem(bq, dia: date, colaborador: str) -> dict[str, int]:
-    """Consultas do mês (até ontem) marcadas por `colaborador`, pela frente em que o contato estava na data da marcação."""
-    inicio = dia.replace(day=1)
-    q = f"""SELECT DATE(marcacao) d, RIGHT(REGEXP_REPLACE(COALESCE(celular_sem_ddd, ''), r'[^0-9]', ''), 8) f FROM `{PROJETO}.gold.atendimentos`
-            WHERE DATE(marcacao) >= DATE '{inicio.isoformat()}' AND DATE(marcacao) < DATE '{dia.isoformat()}'
-              AND tipo_procedimento IN UNNEST(@procs) AND NOT REGEXP_CONTAINS(UPPER(COALESCE(nome, '')), r'\\bTESTE\\b')
-              AND UPPER(marcadopor) LIKE @colab"""
-    from google.cloud import bigquery
-    job = bq.query(q, job_config=bigquery.QueryJobConfig(query_parameters=[
-        bigquery.ArrayQueryParameter("procs", "STRING", list(PROCEDIMENTOS_GOLD)),
-        bigquery.ScalarQueryParameter("colab", "STRING", colaborador.upper() + "%")]))
-    linhas = [(r.d, r.f) for r in job.result()]
-    periodos = _periodos_por_contato(bq, [f for _, f in linhas], dia, desde=inicio)
-    out: Counter = Counter()
-    for d, f in linhas:
-        out[frente_vigente(periodos.get(f, []), d)] += 1
-    return dict(out)
+def datas_originais(marcacoes: dict[int, date]) -> dict[int, date]:
+    """O TI Saúde troca a data de marcação quando o agendamento é editado (remarcação, confirmação, cancelamento). Os ids são dados em
+    ordem de criação, então um agendamento não pode ter sido criado DEPOIS de outro com id maior: a data original é, no máximo, a
+    menor data de marcação entre ele e todos os de id maior. Ex. (11/12/2026): 47190481 aparece como marcado em 11/12 (a lead só
+    antecipou a consulta), mas o 47190493, criado depois, é de 10/12 → o 47190481 é de 10/12."""
+    out: dict[int, date] = {}
+    menor: date | None = None
+    for i in sorted(marcacoes, reverse=True):
+        menor = marcacoes[i] if menor is None or marcacoes[i] < menor else menor
+        out[i] = menor
+    return out
 
 
-def _periodos_por_contato(bq, finais8: list[str], dia: date, desde: date | None = None) -> dict[str, list[dict]]:
+def _periodos_por_contato(bq, finais8: list[str], dia: date) -> dict[str, list[dict]]:
     """Períodos (frente, 1ª e última execução no mês) de cada contato nas listas de resgate, pelos 8 últimos dígitos do celular."""
     finais8 = sorted({f for f in finais8 if len(f) == 8})
     if not finais8:
         return {}
     q = f"""SELECT RIGHT(REGEXP_REPLACE(contato, r'[^0-9]', ''), 8) f, frente, MIN(data_execucao) ini, MAX(data_execucao) fim
             FROM `{PROJETO}.automacoes.resgate_leads_diario`
-            WHERE data_execucao >= DATE '{((desde or dia) - timedelta(days=62)).isoformat()}' AND data_execucao <= DATE '{dia.isoformat()}'
+            WHERE data_execucao >= DATE '{(dia.replace(day=1) - timedelta(days=62)).isoformat()}' AND data_execucao <= DATE '{dia.isoformat()}'
               AND RIGHT(REGEXP_REPLACE(contato, r'[^0-9]', ''), 8) IN UNNEST(@finais)
             GROUP BY 1, 2, DATE_TRUNC(data_execucao, MONTH)"""
     from google.cloud import bigquery
@@ -141,61 +131,59 @@ def _periodos_por_contato(bq, finais8: list[str], dia: date, desde: date | None 
     return out
 
 
-def _base_desatualizada(bq, dia: date) -> date | None:
-    """A base do Power BI roda de madrugada. Se a última carga é anterior ao dia do relatório, o acumulado está sem o(s) último(s) dia(s)."""
-    try:
-        mod = bq.get_table(f"{PROJETO}.gold.atendimentos").modified.astimezone(FUSO).date()
-        return mod if mod < dia else None
-    except Exception as e:   # noqa: BLE001
-        log.warning("não consegui ler a data de atualização de gold.atendimentos: %s", e)
-        return None
-
-
 # ---------------------------------------------------------------------------------------------------------------- cálculo
 def calcular(dia: date, ts, bq, c: dict | None = None) -> dict:
+    """Consultas do mês = as da base do Power BI + as que o TI Saúde mostra e a base ainda não conhece (marcadas depois da última
+    carga), cada uma no seu dia ORIGINAL de marcação (`datas_originais`).
+    12/12/2026: a 1ª versão somava "a base até ontem + hoje"; a base tinha parado às 21h e a consulta marcada às 23h48 sumiu."""
     c = c or _cfg()
     colab_frentes = c.get("abrir_por_frente", "Maria Fernanda")
-    linhas = _marcados_no_dia(ts, dia, int(c.get("dias_a_frente", 240)))
-    antigos = _ja_existiam(bq, [a["id"] for a in linhas], dia)
+    inicio = dia.replace(day=1)
+    base = _base(bq, dia)
+    ao_vivo = _agenda_ao_vivo(ts, dia, int(c.get("dias_a_frente", 240)))
+    marcacoes = {b["id"]: b["dia"] for b in base}
+    na_base = set(marcacoes)
+    for a in ao_vivo:
+        d = date.fromisoformat(str(a["marcacao"])[:10])
+        i = int(a["id"])
+        marcacoes[i] = min(marcacoes[i], d) if i in marcacoes else d   # a base guarda a data mais antiga que já viu
+    original = datas_originais(marcacoes)
+    linhas = [{**b, "dia": original[b["id"]]} for b in base if b["consulta"] and inicio <= original[b["id"]] <= dia]
+    fora_da_base = 0
+    for a in ao_vivo:
+        i = int(a["id"])
+        if i in na_base or a.get("idProcedimento") not in PROCEDIMENTOS_API or not (inicio <= original[i] <= dia):
+            continue
+        try:
+            pac = ts.dados_paciente(int(a["idPcte"])) or {}
+        except Exception as e:   # noqa: BLE001
+            log.warning("relatório: não li o paciente %s: %s", a.get("idPcte"), e)
+            pac = {}
+        if _TESTE.search(str(pac.get("nome") or "")):
+            continue
+        fora_da_base += 1
+        linhas.append({"id": i, "dia": original[i], "marcadopor": str(a.get("marcadopor") or "Sem nome"),
+                       "final8": re.sub(r"\D", "", str(pac.get("celular") or ""))[-8:]})
     hoje: Counter = Counter()
-    frentes_hoje: Counter = Counter()
-    pacientes: dict[int, dict] = {}
-    novos = []
-    for a in linhas:
-        if int(a["id"]) in antigos:
-            continue
-        pid = a.get("idPcte")
-        if pid not in pacientes:
-            try:
-                pacientes[pid] = ts.dados_paciente(int(pid)) or {}
-            except Exception as e:   # noqa: BLE001
-                log.warning("relatório: não li o paciente %s: %s", pid, e)
-                pacientes[pid] = {}
-        if _TESTE.search(str(pacientes[pid].get("nome") or "")):
-            continue
-        novos.append(a)
-        hoje[str(a.get("marcadopor") or "Sem nome").strip()] += 1
-    da_colab = [a for a in novos if chave(a.get("marcadopor")).startswith(chave(colab_frentes))]
-    if da_colab:
-        fim8 = {a["id"]: re.sub(r"\D", "", str(pacientes[a.get("idPcte")].get("celular") or ""))[-8:] for a in da_colab}
-        periodos = _periodos_por_contato(bq, list(fim8.values()), dia)
-        for a in da_colab:
-            frentes_hoje[frente_vigente(periodos.get(fim8[a["id"]], []), dia)] += 1
     mes: Counter = Counter()
-    nomes: dict[str, str] = {}   # chave → nome como aparece (o do dia tem prioridade)
-    for n, q in _mes_ate_ontem(bq, dia).items():
-        mes[chave(n)] += q
-        nomes[chave(n)] = " ".join(str(n).split())
-    hoje_k: Counter = Counter()
-    for n, q in hoje.items():
-        hoje_k[chave(n)] += q
-        mes[chave(n)] += q
-        nomes[chave(n)] = " ".join(n.split())
-    frentes_mes = Counter(_frentes_mes_ate_ontem(bq, dia, colab_frentes))
-    frentes_mes.update(frentes_hoje)
-    return {"dia": dia, "hoje": dict(hoje_k), "mes": dict(mes), "nomes": nomes, "colab_frentes": chave(colab_frentes),
-            "frentes_hoje": dict(frentes_hoje), "frentes_mes": dict(frentes_mes), "editados_fora": len(antigos),
-            "base_ate": _base_desatualizada(bq, dia)}
+    nomes: dict[str, str] = {}
+    for l in linhas:
+        k = chave(l["marcadopor"])
+        nomes.setdefault(k, " ".join(str(l["marcadopor"]).split()))
+        mes[k] += 1
+        if l["dia"] == dia:
+            hoje[k] += 1
+    da_colab = [l for l in linhas if chave(l["marcadopor"]).startswith(chave(colab_frentes))]
+    periodos = _periodos_por_contato(bq, [l["final8"] for l in da_colab], dia)
+    frentes_hoje: Counter = Counter()
+    frentes_mes: Counter = Counter()
+    for l in da_colab:
+        f = frente_vigente(periodos.get(l["final8"], []), l["dia"])
+        frentes_mes[f] += 1
+        if l["dia"] == dia:
+            frentes_hoje[f] += 1
+    return {"dia": dia, "hoje": dict(hoje), "mes": dict(mes), "nomes": nomes, "colab_frentes": chave(colab_frentes),
+            "frentes_hoje": dict(frentes_hoje), "frentes_mes": dict(frentes_mes), "fora_da_base": fora_da_base}
 
 
 def _frentes_txt(frentes: dict[str, int], total: int) -> str:
@@ -230,8 +218,6 @@ def montar(r: dict, agora: datetime) -> str:
         extra = _frentes_txt(r["frentes_mes"], n) if k.startswith(r["colab_frentes"]) else ""
         out.append(f"{nome(k)}: {n}{extra}")
     out.append(f"Total: {sum(r['mes'].values())}")
-    if r.get("base_ate"):
-        out += ["", f"⚠️ Base do Power BI sem atualizar desde {r['base_ate'].strftime('%d/%m')}: o acumulado pode estar incompleto."]
     return "\n".join(out)
 
 

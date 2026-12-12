@@ -641,11 +641,43 @@ def test_relatorio_agendamentos_regras():
     r = {"dia": d, "hoje": {"celeste maria": 6, "maria fernanda oliveira martins": 2}, "frentes_hoje": {"Perdidos": 1, "Canceladas": 1},
          "mes": {"celeste maria": 16, "maria fernanda oliveira martins": 28, "ingrid cassiano": 49}, "frentes_mes": {"Perdidos": 25, "Canceladas": 3},
          "nomes": {"celeste maria": "Celeste Maria", "maria fernanda oliveira martins": "Maria Fernanda Oliveira Martins", "ingrid cassiano": "Ingrid Cassiano"},
-         "colab_frentes": "maria fernanda", "base_ate": None}
+         "colab_frentes": "maria fernanda"}
     t = ra.montar(r, datetime(2026, 12, 11, 23, 0, tzinfo=timezone.utc))   # 20h em São Paulo
     assert "11/12, 20h" in t and "*Hoje*" in t and "Celeste: 6" in t and "Total: 8" in t
     assert "Maria Fernanda: 2 (Perdidos 1 · Canceladas 1)" in t
     assert "*Dezembro (acumulado)*" in t and "Maria Fernanda: 28 (Perdidos 25 · Canceladas 3)" in t and "Total: 93" in t
     assert t.index("Ingrid: 49") < t.index("Maria Fernanda: 28") < t.index("Celeste: 16")   # mês em ordem decrescente
-    t = ra.montar({**r, "hoje": {}, "frentes_hoje": {}, "base_ate": date(2026, 12, 9)}, datetime(2026, 12, 12, 3, 0, tzinfo=timezone.utc))
-    assert "fechamento de 11/12" in t and "*Ontem*" in t and "Nenhuma consulta marcada" in t and "sem atualizar desde 09/12" in t
+    t = ra.montar({**r, "hoje": {}, "frentes_hoje": {}}, datetime(2026, 12, 12, 3, 0, tzinfo=timezone.utc))
+    assert "fechamento de 11/12" in t and "*Ontem*" in t and "Nenhuma consulta marcada" in t
+
+
+def test_relatorio_agendamentos_soma_o_que_a_base_ainda_nao_tem(monkeypatch):
+    """12/12/2026: a base do Power BI parou às 21h e a consulta que a Celeste marcou às 23h48 ficou fora do acumulado. E a remarcação
+    de 11/12 (id 1, criado em 10/12) volta para o dia original, porque o id 2, criado depois, é de 10/12."""
+    from datetime import date
+    from unittest.mock import MagicMock
+    from celeste.jobs import relatorio_agendamentos as ra
+    dia = date(2026, 12, 11)
+    assert ra.datas_originais({1: dia, 2: date(2026, 12, 10), 3: dia, 9: date(2026, 12, 12)}) == {1: date(2026, 12, 10), 2: date(2026, 12, 10), 3: dia, 9: date(2026, 12, 12)}
+    monkeypatch.setattr(ra, "_base", lambda bq, d: [
+        {"id": 1, "dia": dia, "marcadopor": "Celeste Maria", "final8": "11114973", "consulta": True},                  # remarcada em 11/12
+        {"id": 2, "dia": date(2026, 12, 10), "marcadopor": "Ingrid", "final8": "", "consulta": False},                 # procedimento: só serve de régua
+        {"id": 3, "dia": dia, "marcadopor": "Celeste Maria", "final8": "22227210", "consulta": True},
+        {"id": 4, "dia": dia, "marcadopor": "Maria Fernanda Oliveira Martins", "final8": "33338084", "consulta": True},
+        {"id": 0, "dia": date(2026, 11, 28), "marcadopor": "Ingrid", "final8": "", "consulta": True}])                 # mês passado
+    ts = MagicMock()
+    ts._req.return_value = [
+        {"id": 1, "idPcte": 10, "idProcedimento": 5, "marcacao": "2026-12-11 07:45:41", "marcadopor": "Celeste Maria"},     # já está na base
+        {"id": 5, "idPcte": 12, "idProcedimento": 264, "marcacao": "2026-12-11 19:31:03", "marcadopor": "Celeste Maria"},   # paciente de teste
+        {"id": 6, "idPcte": 13, "idProcedimento": 264, "marcacao": "2026-12-11 22:10:00", "marcadopor": "Maria Fernanda Oliveira Martins"},
+        {"id": 7, "idPcte": 14, "idProcedimento": 73, "marcacao": "2026-12-11 22:15:00", "marcadopor": "Ingrid"},           # não é consulta
+        {"id": 8, "idPcte": 11, "idProcedimento": 5, "marcacao": "2026-12-11 23:48:00", "marcadopor": "Celeste Maria"},     # marcada depois da carga
+        {"id": 9, "idPcte": 15, "idProcedimento": 5, "marcacao": "2026-12-12 00:00:20", "marcadopor": "Ingrid"}]            # já é o dia seguinte
+    ts.dados_paciente.side_effect = lambda i: {11: {"nome": "ANA", "celular": "(11) 94444-8363"}, 12: {"nome": "TESTE API STATUS - APAGAR"},
+                                               13: {"nome": "BIA", "celular": "11955557216"}}[i]
+    monkeypatch.setattr(ra, "_periodos_por_contato", lambda bq, finais, d: {"33338084": [{"frente": "Canceladas", "ini": dia, "fim": dia}]})
+    r = ra.calcular(dia, ts, MagicMock(), {"abrir_por_frente": "Maria Fernanda"})
+    assert r["hoje"] == {"celeste maria": 2, "maria fernanda oliveira martins": 2}       # id 1 voltou para 10/12
+    assert r["mes"] == {"celeste maria": 3, "maria fernanda oliveira martins": 2}
+    assert r["frentes_hoje"] == r["frentes_mes"] == {"Canceladas": 1, "Perdidos": 1} and r["fora_da_base"] == 2
+    assert ts.dados_paciente.call_count == 3   # só os de consulta que a base não conhece
