@@ -14,7 +14,7 @@ AGORA = datetime(2026, 12, 15, 3, 0, tzinfo=timezone.utc)
 
 @pytest.fixture
 def ligado(monkeypatch):
-    c = dict(config.parametros()["mktzap"]["novos_leads"], ativo=True)
+    c = dict(config.parametros()["mktzap"]["novos_leads"], ativo=True, somente_numeros=[])
     monkeypatch.setitem(config.parametros()["mktzap"], "novos_leads", c)
     monkeypatch.setitem(config.parametros()["mktzap"], "somente_numeros", [])
     return c
@@ -22,8 +22,10 @@ def ligado(monkeypatch):
 
 def test_vem_desligado_e_sem_piloto_aberto():
     c = config.parametros()["mktzap"]["novos_leads"]
-    assert c["ativo"] is False and c["setores_entrada"] == [32139]
-    assert not lead_novo.candidato("5511988880001")   # desligado: ninguém é candidato
+    assert c["setores_entrada"] == [32139]
+    # 14/12/2026: ligado só para o ensaio. Enquanto a clínica não der o OK para abrir, só o número do responsável entra
+    assert c["somente_numeros"] == ["5511999405671"] == c["ensaio_numeros"]
+    assert not lead_novo.candidato("5511988880001") and lead_novo.candidato("5511999405671")
 
 
 def test_candidato_segue_os_finais_da_celeste_e_nunca_a_lista_de_teste(ligado):
@@ -226,3 +228,18 @@ def test_orquestrador_desligado_nao_faz_nada(orq, monkeypatch):
     monkeypatch.setitem(config.parametros()["mktzap"]["novos_leads"], "ativo", False)
     tel = _triagem(orq)
     assert orq.novo_lead(orq.PedidoLeadNovo(telefone=tel))["ignorado"] and not orq.db.store.get("conversas")
+
+
+def test_gateway_numero_de_ensaio_entra_como_lead_novo_mesmo_com_historico(gw):
+    tel = "5511999405671"
+    gw.db.store["leads"] = {tel: {"elegivel": True, "passo": 2, "canal_esteira": "mktzap"}}
+    gw.db.store["conversas"] = {"velha": {"contato": tel, "aberta": True, "canal": "mktzap", "teste": True, "status": "Em conversa"}}
+    gw.db.store[lead_novo.COLECAO] = {tel: {"decisao": "recusado", "ate": datetime.now(timezone.utc) + timedelta(hours=3)}}
+    gw._processar(_ev(NUM_OFICIAL, de=tel, wamid="w1"))
+    assert gw.tarefas == [("/novo-lead", {"telefone": tel})] and not gw.db.store.get("conversas/velha/mensagens")
+    gw.db.store["conversas"]["nova"] = {"contato": tel, "aberta": True, "canal": "mktzap", "teste": True, "lead_novo": True}
+    gw.db.store["conversas"]["velha"]["aberta"] = False
+    chamadas = []
+    gw._agendar_debounce = lambda cid, tipo: chamadas.append(cid)
+    gw._processar(_ev(NUM_OFICIAL, de=tel, wamid="w2"))          # ensaio em curso: a 2ª mensagem vai para a conversa de lead novo
+    assert chamadas == ["nova"] and len(gw.tarefas) == 1

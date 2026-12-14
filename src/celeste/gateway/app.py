@@ -103,7 +103,7 @@ def _talvez_lead_novo(ev: dict) -> None:
     ref = db.collection(lead_novo.COLECAO).document(telefone)
     tri = ref.get().to_dict() or {}
     agora = datetime.now(timezone.utc)
-    if tri.get("decisao") == "recusado" and isinstance(tri.get("ate"), datetime) and tri["ate"] > agora:
+    if tri.get("decisao") == "recusado" and isinstance(tri.get("ate"), datetime) and tri["ate"] > agora and not lead_novo.e_ensaio(telefone):
         return   # já conferido há pouco: não é lead novo (paciente, contato antigo, equipe já respondeu…)
     if any((e or {}).get("wamid") == ev["wamid"] for e in (tri.get("eventos") or [])):
         return   # webhook reenviado
@@ -205,6 +205,10 @@ def _conversa_mktzap(telefone: str, nome: str | None = None):
     if so and not any(n in so for n in numeros):
         return None   # fora do teste: o atendimento é da equipe, no MarketZap
     achada = _aberta_do_canal(numeros, telefone, "mktzap")
+    if lead_novo.ativo() and lead_novo.e_ensaio(telefone):
+        # 14/12/2026: o número de ensaio entra SEMPRE como lead que acabou de chegar, ignorando o histórico dele no número oficial.
+        # Só continua numa conversa aberta se ela for a de lead novo do ensaio em curso ("Encerrar e reiniciar" no painel recomeça).
+        return achada if achada is not None and (achada.get().to_dict() or {}).get("lead_novo") else None
     if achada is not None:
         return achada
     recente = _conversa_fechada_recente(numeros, "mktzap")
