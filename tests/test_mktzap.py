@@ -282,7 +282,7 @@ def test_passagem_para_comercial_resgate():
     mz = MZ([_atendimento(10)])
     r = _canal(mz).passar_para_equipe("5511999990000")
     assert r == {"protocolo": "1-10", "setor": SETOR_PASSAGEM, "conferido": True}
-    assert [c for c in mz.chamadas if c[0] in ("setor", "sem_operador")] == [("setor", "1-10", SETOR_PASSAGEM), ("sem_operador", "1-10")]
+    assert [c for c in mz.chamadas if c[0] in ("setor", "sem_operador")] == [("sem_operador", "1-10"), ("setor", "1-10", SETOR_PASSAGEM), ("sem_operador", "1-10")]   # 14/12/2026: tira o responsável antes e depois
 
 
 def test_passagem_que_nao_fica_no_setor_e_repetida_e_avisada():

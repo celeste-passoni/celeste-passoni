@@ -42,6 +42,14 @@ def conferir(db=None, mz=None, agora: Optional[datetime] = None, dias: int = 21,
                     doc.reference.set({"passagem_encerrada": True}, merge=True)
                 continue
             if int(h.get("sector_id") or 0) != int(c["setor_celeste_id"]):
+                celeste = canal.usuario_celeste()
+                if celeste and int(h.get("operator_assigned_id") or 0) == celeste:
+                    # 14/12/2026 (clínica): fora da caixinha dela, a Celeste nunca fica de responsável
+                    resumo["responsavel_retirado"] = resumo.get("responsavel_retirado", 0) + 1
+                    log.warning("passagem %s (conversa %s) no setor %s ainda com a Celeste de responsável; retirada", h.get("protocol"), doc.id, h.get("sector_id"))
+                    if not dry_run:
+                        mz.tirar_do_automatico(h["protocol"])
+                    continue
                 resumo["no_lugar"] += 1
                 continue
             setor = canal.setor_da_passagem(conv.get("motivo_encaminhamento"))

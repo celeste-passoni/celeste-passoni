@@ -293,6 +293,12 @@ class CanalMktZap:
         setor = setor_da_passagem(motivo)
         conferido: Optional[bool] = None
         for tentativa in range(3):
+            # 14/12/2026 (clínica): SEMPRE tirar a Celeste de responsável ao mandar para outra caixinha. Sai antes de mudar o setor
+            # e de novo depois: com ela de responsável, o atendimento volta para a caixinha dela.
+            try:
+                self.mz.tirar_do_automatico(h["protocol"])
+            except MktZapErro as e:
+                log.warning("transfer-no-operator (antes do setor) %s: %s", h.get("protocol"), e)
             self.mz.mudar_setor(h["protocol"], setor)
             h["sector_id"] = setor
             try:
