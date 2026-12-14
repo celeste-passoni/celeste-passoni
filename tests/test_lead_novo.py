@@ -23,9 +23,9 @@ def ligado(monkeypatch):
 def test_vem_desligado_e_sem_piloto_aberto():
     c = config.parametros()["mktzap"]["novos_leads"]
     assert c["setores_entrada"] == [32139]
-    # 14/12/2026: ligado só para o ensaio. Enquanto a clínica não der o OK para abrir, só o número do responsável entra
-    assert c["somente_numeros"] == ["5511999405671"] == c["ensaio_numeros"]
-    assert not lead_novo.candidato("5511988880001") and lead_novo.candidato("5511999405671")
+    # 14/12/2026: aberto para os finais da Celeste (OK da clínica depois do ensaio)
+    assert c["ativo"] is True and c["somente_numeros"] == [] and c["ensaio_numeros"] == ["5511999405671"]
+    assert lead_novo.candidato("5511988880001") and not lead_novo.candidato("5511988880007")
 
 
 def test_candidato_segue_os_finais_da_celeste_e_nunca_a_lista_de_teste(ligado):

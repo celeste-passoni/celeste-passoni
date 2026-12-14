@@ -588,9 +588,9 @@ mktzap:
                                         # tira a Celeste (transfer-no-operator, testado 09/12). Nunca tira uma pessoa que já está no atendimento
   novos_leads:                          # 14/12/2026 (clínica): lead que ACABOU DE CHEGAR, com celular dos finais da Celeste (leads_perdidos.escopo_finais),
                                         # vai direto para ela, sem esperar as 24 h (src/celeste/comum/lead_novo.py). Mesmo atendimento de sempre
-    ativo: true                         # 14/12/2026 (OK da clínica): LIGADO SÓ PARA O ENSAIO, preso ao número de somente_numeros abaixo
+    ativo: true                         # 14/12/2026 (OK da clínica): ligado para todos os celulares dos finais da Celeste, depois do ensaio no número do responsável
     setores_entrada: [32139]            # "Consulta - recepção 1 e 2": onde o lead novo cai. Atendimento em outro setor não é puxado
-    somente_numeros: ["5511999405671"]  # ENSAIO: só o número do responsável. Esvaziar (= todos os finais da Celeste) só com outro OK da clínica
+    somente_numeros: []                 # piloto: se preenchido, só estes números entram como lead novo. Vazio = todos os dos finais da Celeste (aberto em 14/12/2026)
     ensaio_numeros: ["5511999405671"]   # número do responsável pelo projeto: entra pelo caminho do lead novo mesmo já sendo conhecido (conversa de teste, TI Saúde simulado)
     assumir_com_operador: true          # o MarketZap às vezes já deixa o atendimento com alguém da recepção antes de qualquer resposta: a Celeste assume mesmo assim (ninguém respondeu ainda)
     espera_segundos: 8                  # tempo até a conferência (o atendimento leva alguns segundos para aparecer no MarketZap)
