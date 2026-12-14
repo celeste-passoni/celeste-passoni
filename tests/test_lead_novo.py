@@ -181,7 +181,36 @@ def orq(monkeypatch, ligado):
     monkeypatch.setattr(o, "_svc", lambda: (None, None, type("T", (), {"listar_por_celular": staticmethod(lambda c: o.pacientes)})()))
     monkeypatch.setattr("celeste.jobs.passagem.normalizar", lambda msgs: msgs)
     o.pacientes = []
+
+    def reservar(tref):   # a transação do Firestore, sem o Firestore
+        from datetime import datetime, timezone
+        tri = tref.get().to_dict() or {}
+        if not lead_novo.pode_conferir(tri, datetime.now(timezone.utc)):
+            return None
+        tref.set({"conferindo_desde": datetime.now(timezone.utc)}, merge=True)
+        return tri
+    monkeypatch.setattr(o, "_reservar_triagem", reservar)
     return o
+
+
+def test_duas_tarefas_ao_mesmo_tempo_so_uma_confere(orq, monkeypatch):
+    """14/12/2026 (final 3231): o lead mandou "Olá bom dia" e "Td bom" em 2 s; as duas tarefas criaram uma conversa cada."""
+    from datetime import datetime, timedelta, timezone
+    agora = datetime.now(timezone.utc)
+    assert lead_novo.pode_conferir({"decisao": "pendente"}, agora)
+    assert not lead_novo.pode_conferir({"decisao": "pendente", "conferindo_desde": agora - timedelta(seconds=5)}, agora)
+    assert lead_novo.pode_conferir({"decisao": "pendente", "conferindo_desde": agora - timedelta(minutes=4)}, agora)   # tarefa que morreu
+    assert not lead_novo.pode_conferir({"decisao": "aceito"}, agora) and not lead_novo.pode_conferir({}, agora)
+    tel = _triagem(orq)
+    orq.db.store[lead_novo.COLECAO][tel]["conferindo_desde"] = agora   # a 1ª tarefa ainda está conferindo
+    assert orq.novo_lead(orq.PedidoLeadNovo(telefone=tel))["ignorado"] and not orq.db.store.get("conversas")
+    c = _CanalFalso(None)
+    c.localizar_atendimento = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("MarketZap fora do ar"))
+    monkeypatch.setattr(orq.canal, "CanalMktZap", lambda conv=None, **k: c)
+    orq.db.store[lead_novo.COLECAO][tel]["conferindo_desde"] = None
+    with pytest.raises(Exception):
+        orq.novo_lead(orq.PedidoLeadNovo(telefone=tel))
+    assert orq.db.store[lead_novo.COLECAO][tel]["conferindo_desde"] is None   # falhou: solta a reserva para a fila tentar de novo
 
 
 def _triagem(o, tel="5511988880003"):

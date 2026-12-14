@@ -86,9 +86,32 @@ def novo_lead(p: PedidoLeadNovo):
     if not lead_novo.ativo():
         return {"ok": True, "ignorado": "lead novo desligado (mktzap.novos_leads.ativo)"}
     tref = db.collection(lead_novo.COLECAO).document(p.telefone)
-    tri = tref.get().to_dict() or {}
-    if tri.get("decisao") != "pendente":
-        return {"ok": True, "ignorado": "triagem já decidida ou inexistente"}
+    tri = _reservar_triagem(tref)
+    if tri is None:
+        return {"ok": True, "ignorado": "triagem já decidida, inexistente ou em conferência por outra tarefa"}
+    try:
+        return _decidir_lead_novo(p, tref, tri)
+    except Exception:   # falhou no meio (MarketZap/TI Saúde fora do ar): solta a reserva para a fila tentar de novo
+        tref.set({"conferindo_desde": None}, merge=True)
+        raise
+
+
+def _reservar_triagem(tref) -> dict | None:
+    """14/12/2026 (caso do final 3231): duas mensagens seguidas do lead agendam duas tarefas /novo-lead; as duas liam "pendente" e
+    cada uma criava uma conversa (apresentação e lembrete em dobro). A reserva é uma transação: só uma tarefa confere por vez.
+    Reserva com mais de 3 minutos é de tarefa que morreu e pode ser retomada."""
+    @firestore.transactional
+    def _tx(tx):
+        tri = tref.get(transaction=tx).to_dict() or {}
+        agora = datetime.now(timezone.utc)
+        if not lead_novo.pode_conferir(tri, agora):
+            return None
+        tx.set(tref, {"conferindo_desde": agora}, merge=True)
+        return tri
+    return _tx(db.transaction())
+
+
+def _decidir_lead_novo(p: PedidoLeadNovo, tref, tri: dict) -> dict:
     agora = datetime.now(timezone.utc)
     ensaio = lead_novo.e_ensaio(p.telefone)
     if canal.nunca_atender(p.telefone):
@@ -107,7 +130,7 @@ def novo_lead(p: PedidoLeadNovo):
             raise HTTPException(503, "conferência do lead novo indisponível")
         aceito, motivo = lead_novo.avaliar(h, mensagens, outros, pacientes, agora, ensaio=ensaio)
     if not aceito:
-        tref.set({"decisao": "recusado", "motivo": motivo, "decidido_em": agora,
+        tref.set({"decisao": "recusado", "motivo": motivo, "decidido_em": agora, "conferindo_desde": None,
                   "ate": agora + timedelta(hours=float(lead_novo.cfg().get("recusa_horas", 12))), "eventos": []}, merge=True)
         log.info("lead novo %s recusado: %s", p.telefone[-4:], motivo)
         return {"ok": True, "lead_novo": False, "motivo": motivo}
@@ -125,7 +148,7 @@ def novo_lead(p: PedidoLeadNovo):
         entrada.gravar_mensagem(ref, ev)   # mensagem que chegou durante a conferência (a gravação ignora as repetidas)
     versao = agora.isoformat()
     ref.set({"debounce_versao": versao}, merge=True)
-    tref.set({"decisao": "aceito", "motivo": None, "decidido_em": agora, "conversa_id": ref.id, "eventos": []}, merge=True)
+    tref.set({"decisao": "aceito", "motivo": None, "decidido_em": agora, "conversa_id": ref.id, "eventos": [], "conferindo_desde": None}, merge=True)
     log.info("lead novo %s aceito: conversa %s (atendimento %s, setor %s)", p.telefone[-4:], ref.id, h.get("protocol"), h.get("sector_id"))
     return {"ok": True, "lead_novo": True, "conversa_id": ref.id, "resposta": responder(Pedido(conversa_id=ref.id, versao=versao))}
 

@@ -105,6 +105,13 @@ def avaliar(atendimento: Optional[dict], mensagens: list[dict], outros_atendimen
     return True, ""
 
 
+def pode_conferir(triagem: dict, agora: datetime) -> bool:
+    """A conferência do lead novo roda uma vez só: triagem pendente e sem outra tarefa conferindo agora (14/12/2026, final 3231:
+    duas mensagens seguidas criaram duas conversas). Reserva com mais de 3 minutos é de tarefa que morreu."""
+    desde = (triagem or {}).get("conferindo_desde")
+    return (triagem or {}).get("decisao") == "pendente" and not (isinstance(desde, datetime) and agora - desde < timedelta(minutes=3))
+
+
 def conversa_do_lead_novo(db, celular: str) -> Optional[tuple[str, dict]]:
     """A conversa de lead novo deste celular no número oficial (a mais recente), para a esteira continuar nela."""
     melhor: Optional[tuple[str, dict]] = None
