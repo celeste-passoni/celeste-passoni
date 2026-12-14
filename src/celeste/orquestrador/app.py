@@ -387,7 +387,7 @@ def responder(p: Pedido):
     elif ctx.encerrar and conv.get("status") == STATUS_JA_AGENDADA:
         _finalizar_no_mktzap(ref, conv, mt, "finalizar_ja_agendada", "consulta já agendada")   # 10/12/2026 (caso Gabriel)
     elif conv.get("status") == "Achou caro" and enviados:
-        # 14/12/2026 (clínica): achou caro → a Celeste se despede e fecha o atendimento no MarketZap ("Perguntou Valor não agendou").
+        # 14/12/2026 (clínica): achou caro → a Celeste se despede e fecha o atendimento no MarketZap como "Insucesso".
         # A conversa dela segue aberta: se o lead voltar a escrever, ela responde; em 30 dias a esteira procura de novo.
         _finalizar_no_mktzap(ref, conv, mt, "finalizar_achou_caro", "lead achou caro")
     return {"ok": True, "enviado": enviados, "modelo": res.modelo, "custo_usd": round(res.custo_usd, 5)}

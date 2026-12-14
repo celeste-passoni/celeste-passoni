@@ -934,8 +934,8 @@ def test_consulta_ja_agendada_finaliza_com_motivo_proprio(orq, monkeypatch):
     assert cz.finalizou == [("5511999990000", 75793, 555)]   # usuário que assina vem do opt-out quando não informado
     nota = ref.collection.return_value.document.return_value.set.call_args[0][0]
     assert nota["direcao"] == "sistema" and "consulta já agendada" in nota["texto"]
-    # 14/12/2026 (clínica): achou caro → fecha com "Perguntou Valor não agendou"
-    assert config.parametros()["mktzap"]["finalizar_achou_caro"] == {"ativo": True, "status_id": 61971, "usuario_id": 98758}
+    # 14/12/2026 (clínica): achou caro → fecha como "Insucesso"
+    assert config.parametros()["mktzap"]["finalizar_achou_caro"] == {"ativo": True, "status_id": 61827, "usuario_id": 98758}
     cz3 = CanalQueFinaliza()
     assert orq._finalizar_no_mktzap(MagicMock(), conv, cz3, "finalizar_achou_caro", "lead achou caro") is True
     monkeypatch.setitem(config.parametros()["mktzap"], "finalizar_ja_agendada", {"ativo": False, "status_id": 75793})
