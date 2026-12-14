@@ -281,8 +281,28 @@ def test_video_vai_pelo_mktzap_como_link_ou_pela_meta(monkeypatch):
 def test_passagem_para_comercial_resgate():
     mz = MZ([_atendimento(10)])
     r = _canal(mz).passar_para_equipe("5511999990000")
-    assert r == {"protocolo": "1-10", "setor": SETOR_PASSAGEM}
-    assert mz.chamadas[-2:] == [("setor", "1-10", SETOR_PASSAGEM), ("sem_operador", "1-10")]
+    assert r == {"protocolo": "1-10", "setor": SETOR_PASSAGEM, "conferido": True}
+    assert [c for c in mz.chamadas if c[0] in ("setor", "sem_operador")] == [("setor", "1-10", SETOR_PASSAGEM), ("sem_operador", "1-10")]
+
+
+def test_passagem_que_nao_fica_no_setor_e_repetida_e_avisada():
+    """14/12/2026 (finais 1482, 4941 e 0580): o MarketZap respondia "sucesso" e o atendimento seguia na caixinha da Celeste."""
+    from celeste.ferramentas.canal import usuario_celeste
+    mz = MZ([_atendimento(10, setor=SETOR_CELESTE, operador=usuario_celeste())])
+    vezes = {"n": 0}
+    def teimoso(protocolo, setor_id):   # só na 2ª tentativa o setor muda de verdade
+        vezes["n"] += 1
+        mz.chamadas.append(("setor", protocolo, setor_id))
+        if vezes["n"] >= 2:
+            mz.lista[0]["sector_id"] = setor_id; mz.lista[0]["operator_assigned_id"] = None
+        return {"success": True}
+    mz.mudar_setor = teimoso
+    r = _canal(mz).passar_para_equipe("5511999990000")
+    assert r["conferido"] is True and vezes["n"] == 2
+    mz2 = MZ([_atendimento(10, setor=SETOR_CELESTE)])
+    mz2.mudar_setor = lambda p, s: {"success": True}   # nunca muda
+    mz2.atendimentos = lambda contact_id=None, **k: [_atendimento(10, setor=SETOR_CELESTE)]
+    assert _canal(mz2).passar_para_equipe("5511999990000")["conferido"] is False
 
 
 def test_lida_desligada_e_midia_pela_meta_do_numero_oficial():
@@ -669,7 +689,7 @@ def test_finalizar_aceita_atendimento_com_a_celeste_de_responsavel():
 
 def test_encaminhamento_vai_para_o_setor_do_motivo():
     """09/12/2026 (clínica): comercial → Comercial - Closer; receita → Receitas médicas; o resto → Comercial - resgate."""
-    for motivo, setor in (("pediu_comercial", 39396), ("receitas_medicas", 34857), ("compra_produtos", 32140), ("paciente_em_tratamento", SETOR_PASSAGEM), (None, SETOR_PASSAGEM)):
+    for motivo, setor in (("pediu_comercial", 39396), ("receitas_medicas", 34857), ("compra_produtos", 32139), ("reclamacao_reembolso", 32139), ("paciente_em_tratamento", SETOR_PASSAGEM), (None, SETOR_PASSAGEM)):
         mz = MZ([_atendimento(10, setor=SETOR_CELESTE)])
         r = _canal(mz).passar_para_equipe("5511999990000", motivo)
         assert r["setor"] == setor and ("setor", "1-10", setor) in mz.chamadas

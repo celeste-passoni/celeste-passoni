@@ -44,6 +44,11 @@ def responsavel_ativo() -> bool:
     return bool(cfg().get("celeste_responsavel"))
 
 
+def setor_da_passagem(motivo: Optional[str]) -> int:
+    """Setor da equipe para onde vai o atendimento encaminhado: o do motivo (`mktzap.setor_por_motivo`) ou o de passagem."""
+    return int((cfg().get("setor_por_motivo") or {}).get(motivo or "") or cfg()["setor_passagem_id"])
+
+
 def nunca_atender(telefone: str) -> bool:
     """09/12/2026 (clínica): números da equipe que a Celeste nunca atende nem puxa no número oficial (mktzap.nunca_atender)."""
     bloqueados = {re.sub(r"\D", "", str(x))[-11:] for x in (cfg().get("nunca_atender") or [])}
@@ -285,14 +290,35 @@ class CanalMktZap:
         h = self.atendimento or self.localizar_atendimento(telefone)
         if h is None:
             raise MktZapErro("sem atendimento aberto para transferir")
-        setor = int((cfg().get("setor_por_motivo") or {}).get(motivo or "") or cfg()["setor_passagem_id"])
-        self.mz.mudar_setor(h["protocol"], setor)
-        h["sector_id"] = setor
+        setor = setor_da_passagem(motivo)
+        conferido: Optional[bool] = None
+        for tentativa in range(3):
+            self.mz.mudar_setor(h["protocol"], setor)
+            h["sector_id"] = setor
+            try:
+                self.mz.tirar_do_automatico(h["protocol"])
+            except MktZapErro as e:   # atendimento que não estava em modo automático: o setor já mudou, segue
+                log.warning("transfer-no-operator %s: %s", h.get("protocol"), e)
+            conferido = self._passagem_no_lugar(h, setor)
+            if conferido is not False:
+                break
+            log.warning("passagem %s não ficou no setor %s sem a Celeste (tentativa %s)", h.get("protocol"), setor, tentativa + 1)
+        return {"protocolo": h["protocol"], "setor": setor, "conferido": conferido}
+
+    def _passagem_no_lugar(self, h: dict, setor: int) -> Optional[bool]:
+        """14/12/2026 (clínica; finais 1482, 4941 e 0580): o MarketZap respondia "sucesso" e o atendimento continuava (ou voltava)
+        na caixinha da Celeste. Relê o atendimento alguns segundos depois: True = no setor da equipe e sem a Celeste de responsável;
+        False = não ficou; None = não deu para reler (a conferência periódica de jobs/passagens.py pega depois)."""
         try:
-            self.mz.tirar_do_automatico(h["protocol"])
-        except MktZapErro as e:   # atendimento que não estava em modo automático: o setor já mudou, segue
-            log.warning("transfer-no-operator %s: %s", h.get("protocol"), e)
-        return {"protocolo": h["protocol"], "setor": setor}
+            self.dormir(3.0)
+            atual = next((a for a in self.mz.atendimentos(contact_id=h.get("contact_id")) if a.get("id") == h.get("id")), None) if h.get("contact_id") else None
+        except Exception as e:   # noqa: BLE001
+            log.warning("passagem %s: não foi possível reler o atendimento (%s)", h.get("protocol"), str(e)[:120])
+            return None
+        if atual is None:
+            return None
+        celeste = usuario_celeste()
+        return int(atual.get("sector_id") or 0) == int(setor) and not (celeste and int(atual.get("operator_assigned_id") or 0) == celeste)
 
     def finalizar(self, telefone: str, status_id: int, usuario_id: int) -> dict:
         """Lead que disse que não quer (08/12/2026, clínica): fecha o atendimento, se ele está aberto e no setor da Celeste.

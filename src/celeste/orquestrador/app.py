@@ -1162,7 +1162,10 @@ def _passar_para_equipe_mktzap(ref, conv: dict, mt) -> None:
         log.error("passagem para a equipe no MarketZap falhou (conversa %s): %s", conv.get("id"), e)
         ref.set({"revisar": True, "revisar_motivo": f"passagem no MarketZap falhou: {str(e)[:160]}"}, merge=True)
         return
-    ref.set({"mktzap_setor_id": r["setor"], "mktzap_passado_em": agora, "modo": "humano"}, merge=True)
+    ref.set({"mktzap_setor_id": r["setor"], "mktzap_passado_em": agora, "modo": "humano", "mktzap_passagem_conferida": r.get("conferido")}, merge=True)
+    if r.get("conferido") is False:   # 14/12/2026: o MarketZap disse "sucesso", mas o atendimento não ficou no setor da equipe
+        log.error("passagem da conversa %s NÃO ficou no setor %s depois de 3 tentativas", conv.get("id"), r["setor"])
+        ref.set({"revisar": True, "revisar_motivo": f"o MarketZap não manteve o atendimento no setor {r['setor']} (conferido depois de encaminhar)"}, merge=True)
     ref.collection("mensagens").document(f"mktzap-passagem-{int(agora.timestamp())}").set({
         "direcao": "sistema", "tipo": "passagem", "texto": f"[atendimento {r['protocolo']} transferido para o setor {r['setor']} no MarketZap]",
         "recebido_em": agora, "gravado_em": firestore.SERVER_TIMESTAMP})

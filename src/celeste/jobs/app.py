@@ -20,7 +20,7 @@ from fastapi import FastAPI
 
 import os
 
-from celeste.jobs import base_leads, campanhas, disparos, espelho, lembretes, relatorio_agendamentos, retornos, rotinas_consulta
+from celeste.jobs import base_leads, campanhas, disparos, espelho, lembretes, passagens, relatorio_agendamentos, retornos, rotinas_consulta
 
 logging.basicConfig(level=logging.INFO)
 app = FastAPI(title="Celeste · Jobs")
@@ -54,7 +54,17 @@ def job_lembretes(dry_run: bool = False):
 @app.post("/jobs/retornos")
 def job_retornos(dry_run: bool = False, limite: int | None = None):
     """Retorno combinado na hora exata que o lead pediu (todo minuto, qualquer dia e hora). Decisão da clínica em 27/10/2026."""
-    return retornos.rodar(dry_run=dry_run, limite=limite)
+    resumo = retornos.rodar(dry_run=dry_run, limite=limite)
+    try:   # 14/12/2026 (clínica): atendimento encaminhado que voltou para a caixinha da Celeste é devolvido à equipe (a cada 5 min)
+        resumo["passagens"] = passagens.conferir(dry_run=dry_run)
+    except Exception as e:   # noqa: BLE001  (não derruba os retornos)
+        logging.getLogger(__name__).error("conferência das passagens falhou: %s", str(e)[:200])
+    return resumo
+
+
+@app.post("/jobs/conferir-passagens")
+def job_conferir_passagens(dry_run: bool = False):
+    return passagens.conferir(dry_run=dry_run)
 
 
 @app.post("/jobs/rotinas-consulta")
