@@ -243,3 +243,12 @@ def test_gateway_numero_de_ensaio_entra_como_lead_novo_mesmo_com_historico(gw):
     gw._agendar_debounce = lambda cid, tipo: chamadas.append(cid)
     gw._processar(_ev(NUM_OFICIAL, de=tel, wamid="w2"))          # ensaio em curso: a 2ª mensagem vai para a conversa de lead novo
     assert chamadas == ["nova"] and len(gw.tarefas) == 1
+
+
+def test_webhook_com_contato_sem_wa_id_nao_derruba_o_gateway():
+    from celeste.ferramentas import meta
+    v = {"metadata": {"phone_number_id": NUM_OFICIAL}, "contacts": [{"user_id": "BR.abc", "profile": {"name": "X"}}, {"wa_id": "5511988880003", "profile": {"name": "Ana"}}],
+         "messages": [{"id": "w0", "type": "text", "text": {"body": "oi"}, "from_user_id": "BR.abc", "timestamp": "1795600000"},
+                      {"id": "w1", "from": "5511988880003", "type": "text", "text": {"body": "oi"}, "timestamp": "1795600000"}]}
+    evs = meta.normalizar_webhook({"entry": [{"changes": [{"value": v}]}]})
+    assert [(e["wamid"], e["nome"]) for e in evs] == [("w1", "Ana")]

@@ -144,9 +144,15 @@ def normalizar_webhook(payload: dict) -> list[dict]:
         for mud in entrada.get("changes", []):
             v = mud.get("value", {})
             numero_id = (v.get("metadata") or {}).get("phone_number_id")   # 25/11/2026: número atual da Celeste ou o do MarketZap
-            nomes = {c["wa_id"]: c.get("profile", {}).get("name") for c in v.get("contacts", [])}
+            # 14/12/2026: a Meta passou a mandar contatos sem `wa_id` (só `user_id`); isso derrubava o webhook inteiro (HTTP 500,
+            # ~30 a 100 por dia desde 10/12). Contato sem número é ignorado e a mensagem sem `from` é só registrada no log.
+            nomes = {c["wa_id"]: (c.get("profile") or {}).get("name") for c in v.get("contacts", []) if c.get("wa_id")}
             for m in v.get("messages", []):
                 tipo = m.get("type")
+                if not m.get("from") or not m.get("id"):
+                    log.warning("webhook: mensagem sem número de origem (tipo %s; campos %s; contato com %s)", tipo, sorted(m.keys()),
+                                [sorted(c.keys()) for c in v.get("contacts", [])])
+                    continue
                 ev = {"kind": "mensagem", "wamid": m["id"], "de": m["from"], "nome": nomes.get(m["from"]),
                       "timestamp": int(m.get("timestamp", 0)), "tipo": tipo, "texto": None, "media_id": None, "mime": None,
                       "botao": None, "contexto": (m.get("context") or {}).get("id"), "phone_number_id": numero_id}
