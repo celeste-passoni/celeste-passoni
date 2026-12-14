@@ -132,6 +132,53 @@ def _periodos_por_contato(bq, finais8: list[str], dia: date) -> dict[str, list[d
     return out
 
 
+def _chegada_dos_leads(bq, linhas: list[dict], inicio: date) -> dict[int, date]:
+    """Dia em que o lead de cada agendamento da Celeste foi criado, por id do agendamento.
+    14/12/2026 (clínica): lead novo = marcou no mesmo dia em que foi criado; o resto é resgate.
+    O número que vale é o WhatsApp da conversa da Celeste que fez o agendamento (o celular do cadastro pode ser outro); sem conversa,
+    o celular do cadastro. A data vem da gold.leads (a base do Power BI); lead de hoje que a base ainda não trouxe vem do registro da
+    Celeste (conversa `lead_novo`, hora em que ele chegou pelo número oficial)."""
+    numero = {int(l["id"]): l.get("final8") or "" for l in linhas}
+    chegou: dict[str, date] = {}
+    try:
+        from google.cloud import firestore
+        db = firestore.Client(project=config.PROJETO_GCP)
+        desde = datetime(inicio.year, inicio.month, inicio.day, tzinfo=FUSO)
+        for d in db.collection("conversas").where(filter=firestore.FieldFilter("agendado_em", ">=", desde)).stream():
+            c = d.to_dict() or {}
+            f = re.sub(r"\D", "", str(c.get("contato") or ""))[-8:]
+            ids = {c.get("id_agendamento_tisaude")} | {x.get("id_agendamento") for x in (c.get("consultas_adicionais") or []) if isinstance(x, dict)}
+            for i in ids:
+                if i and int(i) in numero and len(f) == 8:
+                    numero[int(i)] = f
+            em = c.get("lead_novo_em")
+            if c.get("lead_novo") and isinstance(em, datetime) and len(f) == 8:
+                chegou[f] = min(chegou.get(f, date.max), em.astimezone(FUSO).date())
+    except Exception as e:   # noqa: BLE001
+        log.warning("relatório: não li as conversas da Celeste: %s", str(e)[:200])
+    finais8 = sorted({f for f in numero.values() if len(f) == 8})
+    if finais8:
+        q = f"""SELECT RIGHT(REGEXP_REPLACE(COALESCE(celular_sem_ddd, ''), r'[^0-9]', ''), 8) f, MIN(DATE(created_at, 'America/Sao_Paulo')) d
+                FROM `{PROJETO}.gold.leads` WHERE RIGHT(REGEXP_REPLACE(COALESCE(celular_sem_ddd, ''), r'[^0-9]', ''), 8) IN UNNEST(@finais) GROUP BY 1"""
+        from google.cloud import bigquery
+        job = bq.query(q, job_config=bigquery.QueryJobConfig(query_parameters=[bigquery.ArrayQueryParameter("finais", "STRING", finais8)]))
+        for r in job.result():
+            chegou[r.f] = min(chegou.get(r.f, date.max), r.d)   # a base manda: é a 1ª vez que o número apareceu
+    return {i: chegou[f] for i, f in numero.items() if f in chegou}
+
+
+def origem_da_celeste(linhas: list[dict], chegada: dict[int, date], dia: date) -> tuple[dict[str, int], dict[str, int]]:
+    """(hoje, mês) das consultas da Celeste em 'Lead novo' (criado no dia da marcação) e 'Resgate' (o resto)."""
+    hoje: Counter = Counter()
+    mes: Counter = Counter()
+    for l in linhas:
+        o = "Lead novo" if chegada.get(int(l["id"])) == l["dia"] else "Resgate"
+        mes[o] += 1
+        if l["dia"] == dia:
+            hoje[o] += 1
+    return dict(hoje), dict(mes)
+
+
 # ---------------------------------------------------------------------------------------------------------------- cálculo
 def calcular(dia: date, ts, bq, c: dict | None = None) -> dict:
     """Consultas do mês = as da base do Power BI + as que o TI Saúde mostra e a base ainda não conhece (marcadas depois da última
@@ -183,8 +230,15 @@ def calcular(dia: date, ts, bq, c: dict | None = None) -> dict:
         frentes_mes[f] += 1
         if l["dia"] == dia:
             frentes_hoje[f] += 1
+    da_celeste = [l for l in linhas if chave(l["marcadopor"]).startswith("celeste")]
+    try:
+        origem_hoje, origem_mes = origem_da_celeste(da_celeste, _chegada_dos_leads(bq, da_celeste, inicio), dia)
+    except Exception as e:   # noqa: BLE001  — sem a divisão o relatório sai como antes
+        log.warning("relatório: divisão lead novo × resgate indisponível: %s", str(e)[:200])
+        origem_hoje, origem_mes = {}, {}
     return {"dia": dia, "hoje": dict(hoje), "mes": dict(mes), "nomes": nomes, "colab_frentes": chave(colab_frentes),
-            "frentes_hoje": dict(frentes_hoje), "frentes_mes": dict(frentes_mes), "fora_da_base": fora_da_base}
+            "frentes_hoje": dict(frentes_hoje), "frentes_mes": dict(frentes_mes), "fora_da_base": fora_da_base,
+            "origem_hoje": origem_hoje, "origem_mes": origem_mes}
 
 
 def _frentes_txt(frentes: dict[str, int], total: int) -> str:
@@ -196,6 +250,11 @@ def _frentes_txt(frentes: dict[str, int], total: int) -> str:
     if resto > 0:
         partes.append(f"outras {resto}")
     return " (" + " · ".join(partes) + ")"
+
+
+def _origem_txt(origem: dict[str, int]) -> str:
+    partes = [f"{o} {origem[o]}" for o in ("Lead novo", "Resgate") if origem.get(o)]
+    return " (" + " · ".join(partes) + ")" if partes else ""
 
 
 def montar(r: dict, agora: datetime) -> str:
@@ -210,6 +269,7 @@ def montar(r: dict, agora: datetime) -> str:
     if r["hoje"]:
         for k, n in sorted(r["hoje"].items(), key=lambda kv: (-kv[1], nome(kv[0]))):
             extra = _frentes_txt(r["frentes_hoje"], n) if k.startswith(r["colab_frentes"]) else ""
+            extra = _origem_txt(r.get("origem_hoje") or {}) if k.startswith("celeste") else extra
             out.append(f"{nome(k)}: {n}{extra}")
         out.append(f"Total: {sum(r['hoje'].values())}")
     else:
@@ -217,6 +277,7 @@ def montar(r: dict, agora: datetime) -> str:
     out += ["", f"*{MESES[dia.month - 1].capitalize()} (acumulado)*"]
     for k, n in sorted(r["mes"].items(), key=lambda kv: (-kv[1], nome(kv[0]))):
         extra = _frentes_txt(r["frentes_mes"], n) if k.startswith(r["colab_frentes"]) else ""
+        extra = _origem_txt(r.get("origem_mes") or {}) if k.startswith("celeste") else extra
         out.append(f"{nome(k)}: {n}{extra}")
     out.append(f"Total: {sum(r['mes'].values())}")
     return "\n".join(out)

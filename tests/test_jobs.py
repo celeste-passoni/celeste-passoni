@@ -683,6 +683,23 @@ def test_relatorio_agendamentos_soma_o_que_a_base_ainda_nao_tem(monkeypatch):
     assert ts.dados_paciente.call_count == 3   # só os de consulta que a base não conhece
 
 
+def test_relatorio_agendamentos_separa_lead_novo_de_resgate():
+    """14/12/2026 (clínica): na linha da Celeste, lead novo = marcou no mesmo dia em que foi criado; o resto é resgate."""
+    from datetime import date, datetime, timezone
+    from celeste.jobs import relatorio_agendamentos as ra
+    dia = date(2026, 12, 14)
+    linhas = [{"id": 1, "dia": dia, "final8": "11119872"}, {"id": 2, "dia": dia, "final8": "22228482"}, {"id": 3, "dia": date(2026, 12, 11), "final8": "33333312"},
+              {"id": 4, "dia": dia, "final8": ""}]
+    chegada = {1: dia, 2: date(2026, 9, 17), 3: date(2026, 12, 10)}   # criado na véspera = resgate; sem data conhecida = resgate
+    hoje, mes = ra.origem_da_celeste(linhas, chegada, dia)
+    assert hoje == {"Lead novo": 1, "Resgate": 2} and mes == {"Lead novo": 1, "Resgate": 3}
+    r = {"dia": dia, "hoje": {"celeste maria": 3, "ingrid": 1}, "mes": {"celeste maria": 4, "ingrid": 9}, "nomes": {"celeste maria": "Celeste Maria", "ingrid": "Ingrid"},
+         "colab_frentes": "maria fernanda", "frentes_hoje": {}, "frentes_mes": {}, "origem_hoje": hoje, "origem_mes": mes}
+    texto = ra.montar(r, datetime(2026, 12, 14, 19, 0, tzinfo=timezone.utc))
+    assert "Celeste: 3 (Lead novo 1 · Resgate 2)" in texto and "Celeste: 4 (Lead novo 1 · Resgate 3)" in texto and "Ingrid: 1\n" in texto
+    assert ra._origem_txt({"Resgate": 2}) == " (Resgate 2)" and ra._origem_txt({}) == ""
+
+
 def test_espelho_poe_na_frente_as_linhas_com_campo_novo():
     # 12/12/2026: campo que só aparece no fim (nota interna) derrubava a carga das mensagens no BigQuery
     from celeste.jobs import espelho
