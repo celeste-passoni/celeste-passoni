@@ -242,6 +242,8 @@ def responder(p: Pedido):
         elif conv.get("status") == STATUS_JA_AGENDADA:   # 10/12/2026: "ok, obrigado" depois do encerramento: fecha de novo
             ref.set({"aberta": False}, merge=True)
             _finalizar_no_mktzap(ref, conv, mt, "finalizar_ja_agendada", "consulta já agendada")
+        elif conv.get("status") == "Achou caro":   # 14/12/2026: "ok, obrigado" depois de achar caro: a caixinha volta a ficar fechada
+            _finalizar_no_mktzap(ref, conv, mt, "finalizar_achou_caro", "lead achou caro")
         return {"ok": True, "enviado": 0, "sem_resposta": calar}
 
     # abertura sem modelo (15/10/2026): conversa nova, não vinda de template, cuja 1ª mensagem é só um cumprimento
@@ -384,6 +386,10 @@ def responder(p: Pedido):
         _finalizar_no_mktzap(ref, conv, mt)   # 08/12/2026: a Celeste registrou o "não quero" (registrar_opt_out) nesta resposta
     elif ctx.encerrar and conv.get("status") == STATUS_JA_AGENDADA:
         _finalizar_no_mktzap(ref, conv, mt, "finalizar_ja_agendada", "consulta já agendada")   # 10/12/2026 (caso Gabriel)
+    elif conv.get("status") == "Achou caro" and enviados:
+        # 14/12/2026 (clínica): achou caro → a Celeste se despede e fecha o atendimento no MarketZap ("Perguntou Valor não agendou").
+        # A conversa dela segue aberta: se o lead voltar a escrever, ela responde; em 30 dias a esteira procura de novo.
+        _finalizar_no_mktzap(ref, conv, mt, "finalizar_achou_caro", "lead achou caro")
     return {"ok": True, "enviado": enviados, "modelo": res.modelo, "custo_usd": round(res.custo_usd, 5)}
 
 
