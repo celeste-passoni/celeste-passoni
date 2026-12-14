@@ -92,7 +92,8 @@ def _base(bq, dia: date) -> list[dict]:
     achar a data original, ver `datas_originais`) e, nos de consulta, quem marcou e o celular. Paciente de teste sai."""
     q = f"""SELECT id, DATE(marcacao) d, marcadopor, RIGHT(REGEXP_REPLACE(COALESCE(celular_sem_ddd, ''), r'[^0-9]', ''), 8) f,
               tipo_procedimento IN UNNEST(@procs) AND marcadopor IS NOT NULL
-                AND NOT REGEXP_CONTAINS(UPPER(COALESCE(nome, '')), r'\\bTESTE\\b') consulta
+                AND NOT REGEXP_CONTAINS(UPPER(COALESCE(nome, '')), r'\\bTESTE\\b')
+                AND TRIM(COALESCE(nome, '')) <> '' consulta   -- 14/12/2026: paciente excluído do TI Saúde chega sem nome (testes do cadastro 6800 voltaram a contar)
             FROM `{PROJETO}.gold.atendimentos`
             WHERE DATE(marcacao) >= DATE '{(dia.replace(day=1) - timedelta(days=45)).isoformat()}' AND id IS NOT NULL"""
     from google.cloud import bigquery
