@@ -21,7 +21,7 @@ from fastapi import FastAPI, HTTPException
 from google.cloud import firestore, storage
 from pydantic import BaseModel
 
-from celeste.comum import config, indicacoes, nomes
+from celeste.comum import config, entrada, indicacoes, lead_novo, nomes
 from celeste.ferramentas import canal, meta, tisaude, transcricao
 from celeste.ferramentas.tisaude_simulado import TiSaudeSimulado
 from celeste.orquestrador import abertura, ferramentas_ia, lembretes_texto, motor, referencias, silencio
@@ -71,6 +71,63 @@ CONTINUAR_INSTRUCAO = (
 @app.get("/status")  # /healthz é interceptado pelo front-end do Google no Cloud Run
 def healthz():
     return {"ok": True, "servico": "orquestrador"}
+
+
+class PedidoLeadNovo(BaseModel):
+    telefone: str
+
+
+@app.post("/novo-lead")
+def novo_lead(p: PedidoLeadNovo):
+    """14/12/2026 (clínica): alguém que a Celeste não conhece escreveu ao número oficial e o gateway guardou a mensagem. Aqui se
+    confere se é LEAD NOVO (primeiro atendimento do contato, aberto no setor da recepção, sem resposta de ninguém da equipe, celular
+    que não é de paciente). Se for: nasce a conversa da Celeste com as mensagens guardadas e ela responde (a resposta traz o
+    atendimento para o setor dela). Se não for: fica a recusa gravada e nada é tocado no MarketZap."""
+    if not lead_novo.ativo():
+        return {"ok": True, "ignorado": "lead novo desligado (mktzap.novos_leads.ativo)"}
+    tref = db.collection(lead_novo.COLECAO).document(p.telefone)
+    tri = tref.get().to_dict() or {}
+    if tri.get("decisao") != "pendente":
+        return {"ok": True, "ignorado": "triagem já decidida ou inexistente"}
+    agora = datetime.now(timezone.utc)
+    ensaio = lead_novo.e_ensaio(p.telefone)
+    if canal.nunca_atender(p.telefone):
+        aceito, motivo, mz_canal = False, "número da equipe (mktzap.nunca_atender)", None
+    else:
+        from celeste.jobs import passagem
+        mz_canal = canal.CanalMktZap({"contato": p.telefone, "nome": tri.get("nome")})
+        try:
+            h = mz_canal.localizar_atendimento(p.telefone, tentativas=3)
+            mensagens = passagem.normalizar(mz_canal.mz.mensagens(h["id"])) if h else []
+            outros = [a for a in mz_canal.mz.atendimentos(contact_id=h.get("contact_id"), criados_desde=agora - timedelta(days=730))
+                      if a.get("id") != h.get("id")] if h and h.get("contact_id") and not ensaio else []
+            pacientes = [] if ensaio else _svc()[2].listar_por_celular(p.telefone)
+        except Exception as e:   # noqa: BLE001  (MarketZap ou TI Saúde fora do ar: a fila tenta de novo; sem decisão, o lead segue com a equipe)
+            log.warning("lead novo %s: conferência falhou (%s)", p.telefone[-4:], str(e)[:200])
+            raise HTTPException(503, "conferência do lead novo indisponível")
+        aceito, motivo = lead_novo.avaliar(h, mensagens, outros, pacientes, agora, ensaio=ensaio)
+    if not aceito:
+        tref.set({"decisao": "recusado", "motivo": motivo, "decidido_em": agora,
+                  "ate": agora + timedelta(hours=float(lead_novo.cfg().get("recusa_horas", 12))), "eventos": []}, merge=True)
+        log.info("lead novo %s recusado: %s", p.telefone[-4:], motivo)
+        return {"ok": True, "lead_novo": False, "motivo": motivo}
+    h = mz_canal.atendimento or {}
+    contato = db.collection("contatos").document(p.telefone)
+    if not contato.get().exists:
+        contato.set({"telefone": p.telefone, "nome": tri.get("nome"), "criado_em": agora, "opt_out": False, "origem": "lead_novo"}, merge=True)
+    ref = db.collection("conversas").document()
+    ref.set({"contato": p.telefone, "wa_id": None, "nome": tri.get("nome"), "frente": "leads_perdidos", "campanha": None, "modo": "ia",
+             "status": "Em conversa", "aberta": True, "criado_em": agora, "origem": "lead_novo", "lead_novo": True, "lead_novo_em": agora,
+             "teste": bool(ensaio), "canal": "mktzap", "mktzap_setor_entrada": h.get("sector_id"), **mz_canal.campos_conversa()})
+    for ev in sorted(tri.get("eventos") or [], key=lambda e: int(e.get("timestamp") or 0)):
+        entrada.gravar_mensagem(ref, ev)
+    for ev in sorted((tref.get().to_dict() or {}).get("eventos") or [], key=lambda e: int(e.get("timestamp") or 0)):
+        entrada.gravar_mensagem(ref, ev)   # mensagem que chegou durante a conferência (a gravação ignora as repetidas)
+    versao = agora.isoformat()
+    ref.set({"debounce_versao": versao}, merge=True)
+    tref.set({"decisao": "aceito", "motivo": None, "decidido_em": agora, "conversa_id": ref.id, "eventos": []}, merge=True)
+    log.info("lead novo %s aceito: conversa %s (atendimento %s, setor %s)", p.telefone[-4:], ref.id, h.get("protocol"), h.get("sector_id"))
+    return {"ok": True, "lead_novo": True, "conversa_id": ref.id, "resposta": responder(Pedido(conversa_id=ref.id, versao=versao))}
 
 
 @app.post("/responder")
@@ -787,7 +844,7 @@ def _lead_contatado(contato: str) -> bool:
 def _liberada(conv: dict) -> bool:
     """Conversa fora da base que a Celeste atende mesmo assim: contato indicado por um lead (08/12/2026) ou liberado pela equipe
     (09/12/2026: campo `liberada_pela_equipe`, gravado a pedido da clínica junto com a frente da IA)."""
-    return bool(conv.get("indicado_por") or conv.get("liberada_pela_equipe"))
+    return bool(conv.get("indicado_por") or conv.get("liberada_pela_equipe") or conv.get("lead_novo"))   # 14/12/2026: lead novo aceito pela triagem
 
 
 def _pode_responder(contato: str) -> bool:

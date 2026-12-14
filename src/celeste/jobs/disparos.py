@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 
 from google.cloud import firestore
 
-from celeste.comum import config, nomes
+from celeste.comum import config, lead_novo, nomes
 from celeste.ferramentas import canal, meta, tisaude
 from celeste.jobs import passagem, templates_texto
 
@@ -472,7 +472,31 @@ def _rodar_travado(db, d: dict, resumo: dict, agora: datetime, dry_run: bool, li
             resumo["ja_recebido"] = resumo.get("ja_recebido", 0) + 1
             continue
         av = None
-        if passagem_ativa and dec.template == primeiro_template and dec.motivo.startswith("passo 1 "):   # não vale para o recontato por status
+        novo = None
+        if e_mktzap and lead_novo.ativo() and int(lead.get("passo") or 0) == 0 and not lead.get("conversa_id"):
+            # 14/12/2026 (clínica): lead que a Celeste já atendeu como LEAD NOVO e que agora, 24 h depois e sem consulta, entrou na
+            # base de Leads Perdidos. A esteira continua na conversa que ele já tem com ela (nada de segunda conversa nem de
+            # "assumir da recepção"); o T1 só sai se a conversa parou e não teve desfecho. Daí em diante conta no funil da Celeste.
+            novo = lead_novo.conversa_do_lead_novo(db, lead["celular"])
+        if novo is not None:
+            campos_novo, motivo_pulo = lead_novo.ao_entrar_na_esteira(novo[0], novo[1], datetime.now(timezone.utc))
+            if motivo_pulo is None and ap is not None:
+                try:
+                    agendados = ap.agendados()
+                    idp = passagem.paciente_agendado(ap.ts(), lead["celular"], agendados) if agendados is not None else None
+                except Exception as e:   # noqa: BLE001  (TI Saúde fora do ar: não aborda agora)
+                    log.warning("lead novo na esteira: TI Saúde não respondeu (%s)", e)
+                    idp, motivo_pulo = None, "tisaude_indisponivel"
+                if idp is not None:
+                    campos_novo.update({"elegivel": False, "saiu_da_base_em": agora, "id_paciente_tisaude": idp,
+                                        "motivo_saida": "Já tem consulta marcada no TI Saúde (conferido na rodada)"})
+                    motivo_pulo = "agendado_tisaude"
+            db.collection("leads").document(doc.id).set(campos_novo, merge=True)
+            lead.update(campos_novo)
+            if motivo_pulo:
+                pulo(motivo_pulo)
+                continue
+        if novo is None and passagem_ativa and dec.template == primeiro_template and dec.motivo.startswith("passo 1 "):   # não vale para o recontato por status
             # 07/12/2026: primeiro contato no número oficial = passagem recepção → Celeste (TI Saúde, conversa da recepção, triagem)
             try:
                 av = passagem.avaliar(lead, datetime.now(timezone.utc), mz=mt.mz, ts=ap.ts(), agendados=ap.agendados(), cliente=ap.cliente())

@@ -15,7 +15,7 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from google.cloud import firestore, tasks_v2
 from google.protobuf import timestamp_pb2
 
-from celeste.comum import config, indicacoes, telefones
+from celeste.comum import config, entrada, indicacoes, lead_novo, telefones
 from celeste.ferramentas import canal, meta
 
 logging.basicConfig(level=logging.INFO)
@@ -74,36 +74,44 @@ def _processar(ev: dict) -> None:
     if origem == "mktzap":
         conv_ref = _conversa_mktzap(telefone, ev.get("nome"))
         if conv_ref is None:
-            return   # não é conversa da Celeste: o MarketZap cuida; nada é gravado
+            _talvez_lead_novo(ev)   # 14/12/2026: lead que acabou de chegar, com final da Celeste, vai para a triagem do orquestrador
+            return   # não é conversa da Celeste: o MarketZap cuida; nada é gravado na conversa
     else:
         conv_ref = _conversa_aberta(telefone, ev.get("nome"))
-    msg_ref = conv_ref.collection("mensagens").document(ev["wamid"])
-    if msg_ref.get().exists:  # idempotência: a Meta reenvia webhooks
+    if not entrada.gravar_mensagem(conv_ref, ev):   # idempotência: a Meta reenvia webhooks
         return
-    msg_ref.set({
-        "direcao": "lead", "tipo": ev["tipo"], "texto": ev.get("texto"), "botao": ev.get("botao"),
-        "media_id": ev.get("media_id"), "mime": ev.get("mime"), "contexto_wamid": ev.get("contexto"),
-        "recebido_em": datetime.fromtimestamp(ev["timestamp"], tz=timezone.utc), "gravado_em": firestore.SERVER_TIMESTAMP,
-        "transcricao": None, "midia_gcs": None,
-    })
-    if not (conv_ref.get().to_dict() or {}).get("primeira_msg_lead_em"):
-        conv_ref.set({"primeira_msg_lead_em": firestore.SERVER_TIMESTAMP}, merge=True)
-    previa = ev.get("texto") or ev.get("botao") or {"audio": "🎤 áudio", "voice": "🎤 áudio", "image": "🖼️ imagem", "document": "📎 documento",
-                                                      "video": "🎬 vídeo", "sticker": "sticker"}.get(ev["tipo"], f"[{ev['tipo']}]")
-    if ev["tipo"] == "reaction":
-        # 13/11/2026 (caso Andrea): reação com emoji não é mensagem. A última mensagem da conversa e a contagem de lembretes ficam
-        # como estavam; o orquestrador decide se a reação pede resposta (só quando reage a uma pergunta).
-        conv_ref.set({"ultima_msg_lead_em": firestore.SERVER_TIMESTAMP, "janela_24h_ate": datetime.now(timezone.utc) + timedelta(hours=24),
-                      "pendente_resposta": True}, merge=True)
-        _agendar_debounce(conv_ref.id, ev["tipo"])
-        return
-    conv_ref.set({"ultima": {"texto": str(previa)[:160], "direcao": "lead", "tipo": ev["tipo"],
-                             "em": datetime.fromtimestamp(ev["timestamp"], tz=timezone.utc)},
-                  "ultima_msg_lead_em": firestore.SERVER_TIMESTAMP,
-                  "janela_24h_ate": datetime.now(timezone.utc) + timedelta(hours=24),
-                  "lembretes_enviados": 0,          # lembretes contam por fio: o lead respondeu, zera
-                  "pendente_resposta": True}, merge=True)
     _agendar_debounce(conv_ref.id, ev["tipo"])
+
+
+def _talvez_lead_novo(ev: dict) -> None:
+    """14/12/2026 (clínica): mensagem no número oficial de alguém que a Celeste não conhece. Se o número pode ser lead novo dela
+    (configuração ligada, final do celular, fora das listas da equipe), a mensagem fica guardada em `leads_novos_triagem` e o
+    orquestrador decide (MarketZap + TI Saúde). O gateway não mexe no atendimento nem cria conversa."""
+    telefone = ev["de"]
+    if not lead_novo.ativo() or ev.get("tipo") == "reaction" or canal.nunca_atender(telefone):
+        return
+    cfg = db.collection("config").document("atendimento").get().to_dict() or {}
+    if not lead_novo.candidato(telefone, {str(x) for x in (cfg.get("numeros_teste") or [])}):
+        return
+    numeros = telefones.variantes(telefone)
+    if not lead_novo.e_ensaio(telefone):
+        for n in numeros:   # quem a Celeste já conhece (lead da base, conversa anterior, campanha da clínica) não é lead novo
+            if db.collection("leads").document(n).get().exists or db.collection("campanha_contatos").document(n).get().exists:
+                return
+            if next(iter(db.collection("conversas").where("contato", "==", n).limit(1).stream()), None) is not None:
+                return
+    ref = db.collection(lead_novo.COLECAO).document(telefone)
+    tri = ref.get().to_dict() or {}
+    agora = datetime.now(timezone.utc)
+    if tri.get("decisao") == "recusado" and isinstance(tri.get("ate"), datetime) and tri["ate"] > agora:
+        return   # já conferido há pouco: não é lead novo (paciente, contato antigo, equipe já respondeu…)
+    if any((e or {}).get("wamid") == ev["wamid"] for e in (tri.get("eventos") or [])):
+        return   # webhook reenviado
+    novo = tri.get("decisao") != "pendente"
+    ref.set({"telefone": telefone, "nome": ev.get("nome") or tri.get("nome"), "decisao": "pendente", "atualizado_em": agora,
+             "eventos": ([] if novo else (tri.get("eventos") or [])) + [lead_novo.evento_para_guardar(ev)],
+             **({"criado_em": agora, "motivo": None, "ate": None, "conversa_id": None} if novo else {})}, merge=True)
+    _agendar_tarefa("/novo-lead", {"telefone": telefone}, float(lead_novo.cfg().get("espera_segundos", 8)))
 
 
 def _antiga(timestamp: int) -> bool:
@@ -214,6 +222,8 @@ def _conversa_mktzap(telefone: str, nome: str | None = None):
         # 09/12/2026 (incidente Tati): com somente_numeros vazio, toda a lista numeros_teste (com gente da equipe) voltava a valer
         testes &= {str(x) for x in (config.parametros().get("mktzap", {}).get("teste_espontaneo") or [])}
         base = next((n for n in numeros if n in testes), None)
+        if base is not None and lead_novo.ativo() and lead_novo.e_ensaio(telefone):
+            return None   # 14/12/2026: número de ensaio do lead novo entra pelo mesmo caminho de um lead que acabou de chegar
         if base is None:
             return None   # não é conversa da Celeste nem número de teste: o MarketZap cuida
         ref = db.collection("conversas").document()
@@ -256,12 +266,15 @@ def _conversa_do_lead_da_celeste(numeros: list[str]):
     histórico. Não vale para quem a Celeste passou à equipe nem para conversa reiniciada pelo painel."""
     for n in numeros:
         lead = db.collection("leads").document(n).get().to_dict() or {}
-        if not lead.get("elegivel") or lead.get("opt_out") or lead.get("canal_esteira") != "mktzap" or int(lead.get("passo") or 0) <= 0:
+        da_base = bool(lead.get("elegivel")) and not lead.get("opt_out") and lead.get("canal_esteira") == "mktzap" and int(lead.get("passo") or 0) > 0
+        if not da_base and not lead_novo.ativo():
             continue
         melhor, melhor_em = None, None
         for c in db.collection("conversas").where("contato", "==", n).stream():
             d = c.to_dict() or {}
             if _canal(d) != "mktzap" or d.get("aberta"):
+                continue
+            if not da_base and not (d.get("lead_novo") and not d.get("opt_out")):   # 14/12/2026: lead novo ainda fora da base também fica com a Celeste
                 continue
             em = max((v for v in (d.get("ultima_msg_celeste_em"), d.get("ultima_msg_lead_em"), d.get("ultimo_template_em"), d.get("criado_em"))
                       if isinstance(v, datetime)), default=None)
@@ -308,15 +321,22 @@ def _agendar_debounce(conversa_id: str, tipo: str) -> None:
         return
     cfg = config.parametros()["ia"]["agrupamento_mensagens"]
     espera = cfg["espera_apos_audio_segundos"] if tipo in ("audio", "voice") else cfg["espera_padrao_segundos"]
+    versao = datetime.now(timezone.utc).isoformat()
+    db.collection("conversas").document(conversa_id).set({"debounce_versao": versao}, merge=True)
+    _agendar_tarefa("/responder", {"conversa_id": conversa_id, "versao": versao}, espera)
+
+
+def _agendar_tarefa(caminho: str, corpo: dict, espera: float) -> None:
+    if not URL_ORQUESTRADOR:
+        log.warning("URL_ORQUESTRADOR não definida; tarefa %s não agendada", caminho)
+        return
     cliente = tasks_v2.CloudTasksClient()
     fila = cliente.queue_path(config.PROJETO_GCP, config.REGIAO, FILA)
     quando = timestamp_pb2.Timestamp(); quando.FromDatetime(datetime.now(timezone.utc) + timedelta(seconds=espera))
-    versao = datetime.now(timezone.utc).isoformat()
-    db.collection("conversas").document(conversa_id).set({"debounce_versao": versao}, merge=True)
     cliente.create_task(parent=fila, task=tasks_v2.Task(
         schedule_time=quando,
         http_request=tasks_v2.HttpRequest(
-            http_method=tasks_v2.HttpMethod.POST, url=f"{URL_ORQUESTRADOR}/responder",
+            http_method=tasks_v2.HttpMethod.POST, url=f"{URL_ORQUESTRADOR}{caminho}",
             headers={"Content-Type": "application/json"},
-            body=json.dumps({"conversa_id": conversa_id, "versao": versao}).encode(),
+            body=json.dumps(corpo).encode(),
             oidc_token=tasks_v2.OidcToken(service_account_email=SA_TASKS))))

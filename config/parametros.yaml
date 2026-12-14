@@ -586,6 +586,15 @@ mktzap:
   celeste_responsavel: true             # 09/12/2026 (clínica): a Celeste fica como "Responsável" (operador) nos atendimentos dela no setor 40523.
                                         # Template, lead que volta e passagem recepção → Celeste: transfer-operator para ela. A passagem para a equipe
                                         # tira a Celeste (transfer-no-operator, testado 09/12). Nunca tira uma pessoa que já está no atendimento
+  novos_leads:                          # 14/12/2026 (clínica): lead que ACABOU DE CHEGAR, com celular dos finais da Celeste (leads_perdidos.escopo_finais),
+                                        # vai direto para ela, sem esperar as 24 h (src/celeste/comum/lead_novo.py). Mesmo atendimento de sempre
+    ativo: false                        # DESLIGADO: só liga com o OK da clínica, depois do ensaio
+    setores_entrada: [32139]            # "Consulta - recepção 1 e 2": onde o lead novo cai. Atendimento em outro setor não é puxado
+    somente_numeros: []                 # piloto: se preenchido, só estes números entram como lead novo. Vazio = todos os dos finais da Celeste
+    ensaio_numeros: ["5511999405671"]   # número do responsável pelo projeto: entra pelo caminho do lead novo mesmo já sendo conhecido (conversa de teste, TI Saúde simulado)
+    assumir_com_operador: true          # o MarketZap às vezes já deixa o atendimento com alguém da recepção antes de qualquer resposta: a Celeste assume mesmo assim (ninguém respondeu ainda)
+    espera_segundos: 8                  # tempo até a conferência (o atendimento leva alguns segundos para aparecer no MarketZap)
+    recusa_horas: 12                    # quem não é lead novo (paciente, contato antigo, equipe já respondeu) não é conferido de novo por este tempo
   trazer_de_volta: true                 # 07/12/2026 (clínica): lead da Celeste fica com a Celeste. Se ele escreve e o MarketZap abriu (ou alguém moveu) o atendimento em outro setor, a Celeste traz de volta para o setor dela e responde
   reabrir_conversa_do_lead: true        # 07/12/2026: lead ainda na base da Celeste que volta a escrever depois de a conversa dela fechar (qualquer tempo) reabre a MESMA conversa, com o histórico. Não vale para quem ela passou à equipe nem para quem saiu da base
 

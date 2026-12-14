@@ -401,7 +401,10 @@ SELECT
   ms.contato, COALESCE(sl.status_lead, 'Agendado'),
   COALESCE(d.data_disponibilizacao, DATE(ml.primeira, 'America/Sao_Paulo'), ms.data_marcacao),   -- 09/12: fora da base, a data é o 1º contato do lead (entra no filtro do mês)
   DATE_TRUNC(COALESCE(d.data_disponibilizacao, DATE(ml.primeira, 'America/Sao_Paulo'), ms.data_marcacao), MONTH),
-  'T1', 1, 'Sem template', NULL, NULL, NULL, NULL, NULL, NULL,               -- etapa … envio_na_etapa (09/12: na coluna T1 do Power BI, que só tem T1–T3; codigo_fluxo identifica)
+  -- 14/12/2026 (clínica): consulta marcada por quem a Celeste atendeu como LEAD NOVO (chegou e foi direto para ela, sem template)
+  -- fica FORA da matriz T1–T3: etapa 'Lead novo', etapa_ordem 98, codigo_fluxo 'Lead novo'. O funil dos Leads Perdidos não muda.
+  -- Se o lead novo não marca em 24 h, entra na esteira, recebe o T1 e a marcação dele passa a ser a linha normal do template.
+  IF(ln.contato IS NOT NULL, 'Lead novo', 'T1'), IF(ln.contato IS NOT NULL, 98, 1), IF(ln.contato IS NOT NULL, 'Lead novo', 'Sem template'), NULL, NULL, NULL, NULL, NULL, NULL,   -- etapa … envio_na_etapa (09/12: 'Sem template' fica na coluna T1 do Power BI; codigo_fluxo identifica)
   FALSE, FALSE, NULL,
   COALESCE(DATE(ml.primeira, 'America/Sao_Paulo'), ms.data_marcacao), DATE_TRUNC(COALESCE(DATE(ml.primeira, 'America/Sao_Paulo'), ms.data_marcacao), MONTH),
   NULL,                                                                        -- disponibilizado … status_entrega (data_envio = 1º contato; chamado continua FALSE)
@@ -418,6 +421,8 @@ LEFT JOIN disp d ON d.contato = ms.contato
 LEFT JOIN venda_lead vl ON vl.contato = ms.contato
 LEFT JOIN status_lead sl ON sl.contato = ms.contato
 LEFT JOIN (SELECT contato, MIN(recebido_em) AS primeira, COUNT(*) AS qtd FROM msgs_lead GROUP BY contato) ml ON ml.contato = ms.contato
+LEFT JOIN (SELECT DISTINCT CAST(contato AS STRING) AS contato FROM `vertical-theory-489419-a7.ia_atendimento.conversas`
+           WHERE lead_novo = TRUE AND NOT COALESCE(teste, FALSE)) ln ON ln.contato = ms.contato
 WHERE ms.contato NOT IN (SELECT contato FROM marc_atrib)
 )
 SELECT * FROM saida

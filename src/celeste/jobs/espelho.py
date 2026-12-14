@@ -21,7 +21,8 @@ LOCALIZACAO = "us-central1"   # 22/10/2026: a 1ª rodada criou o dataset em "US"
 COLUNAS_GARANTIDAS = {   # colunas que a query do funil de resgate (frente 'Perdidos IA') lê; criadas vazias se faltarem
     "conversas": {"contato": "STRING", "status": "STRING", "opt_out": "BOOL", "opt_out_em": "TIMESTAMP", "teste": "BOOL",
                   "criado_em": "TIMESTAMP", "agendado_em": "TIMESTAMP", "ultima_msg_celeste_em": "TIMESTAMP", "frente": "STRING",
-                  "agendamentos_adicionais": "STRING"},   # 12/12/2026: consultas das outras pessoas da conversa (JSON), lidas pelo funil
+                  "agendamentos_adicionais": "STRING",    # 12/12/2026: consultas das outras pessoas da conversa (JSON), lidas pelo funil
+                  "lead_novo": "BOOL", "lead_novo_em": "TIMESTAMP"},   # 14/12/2026: lead que chegou e foi direto para a Celeste (linha 'Lead novo' do funil)
     "mensagens": {"_id": "STRING", "_pai_id": "STRING", "direcao": "STRING", "tipo": "STRING", "recebido_em": "TIMESTAMP",
                   # 10/12/2026: lidas por vw_eficiencia_rodadas / vw_eficiencia_tempos
                   "botao": "STRING", "modelo": "STRING", "lembrete": "STRING", "importada": "BOOL", "pede_cadastro": "BOOL"},

@@ -162,6 +162,13 @@ def contexto_lead(conversa: dict) -> str:
                       "Motivo pediu_comercial: \"Já passei para o nosso time comercial, eles continuam com você por aqui mesmo 💛\". "
                       "Motivo receitas_medicas: \"Já passei para o nosso setor de receitas médicas, eles continuam com você por aqui mesmo 💛\". "
                       "Motivo compra_produtos: \"Já passei o seu pedido para a nossa equipe, eles continuam com você por aqui mesmo 💛\".")
+    if conversa.get("lead_novo") and not conversa.get("ultimo_template_em") and not conversa.get("template_origem"):
+        # 14/12/2026 (clínica): lead que acabou de chegar ao número oficial e veio direto para a Celeste (comum/lead_novo.py)
+        em = conversa.get("lead_novo_em")
+        quando = f" ({em.astimezone(ZoneInfo(config.FUSO)).strftime('%d/%m às %Hh%M')})" if isinstance(em, datetime) else ""
+        linhas.append(f"- LEAD NOVO: primeiro contato com a clínica, chegou agora pelo número oficial{quando}. Não recebeu template seu e "
+                      "nunca falou com ninguém da equipe. Antes da sua primeira mensagem o sistema da clínica já enviou a ele uma saudação "
+                      "automática de boas-vindas. Vale a regra \"Lead novo\" da instrução da frente.")
     if conversa.get("origem") == "espontaneo":
         linhas.append("- Origem: espontâneo (o lead escreveu primeiro; nenhum template foi enviado a ele)")
     linhas.extend(_linhas_recepcao(conversa))
