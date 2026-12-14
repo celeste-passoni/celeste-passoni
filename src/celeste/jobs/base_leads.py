@@ -96,7 +96,7 @@ LEFT JOIN cpfs c ON c.contato = b.contato
 
 def sql_base_segmentacao(p: dict) -> str:
     """07/12/2026 (decisão da clínica): a base da Celeste passa a ser a segmentação dos Leads Perdidos de 24 h corridas
-    (view `ia_atendimento.vw_leads_perdidos_segmentacao`, lida na hora), só os leads dela (celular de final 0 a 3).
+    (view `ia_atendimento.vw_leads_perdidos_segmentacao`, lida na hora), só os leads dela (celular de final 0 a 4 desde 14/12/2026; antes 0 a 3).
     Traz também o atendimento do lead no MarketZap (id e protocolo), que a passagem recepção → Celeste usa."""
     tabela = p["fonte"].get("tabela_segmentacao", "vertical-theory-489419-a7.ia_atendimento.vw_leads_perdidos_segmentacao")
     return f"""
@@ -169,7 +169,7 @@ def carregar(dry_run: bool = False) -> dict:
     if em_esteira:
         for r in bq.query(sql_base(p, com_janela=False)).result():
             cel = normalizar_celular(r["contato"])
-            # 07/12/2026: quem está na esteira mas é de final 4 a 9 passou a ser das atendentes: sai da base da Celeste
+            # 07/12/2026: quem está na esteira mas é de final fora do escopo (5 a 9) passou a ser das atendentes: sai da base da Celeste
             if cel in em_esteira and cel not in na_janela and (origem != "segmentacao" or no_escopo(cel, p)):
                 # 07/12/2026 (clínica): com a segmentação, a base da Celeste é SÓ quem está na regra (24 h corridas a 4 meses).
                 # Quem já estava na esteira e saiu da regra (passou dos 4 meses) sai da base, mesmo sem ter respondido.

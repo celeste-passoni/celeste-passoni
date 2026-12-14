@@ -19,11 +19,11 @@ AGORA = datetime(2026, 12, 8, 14, 5, tzinfo=timezone.utc)   # terça, 11h05 em S
 # ----------------------------------------------------------------- base e rodadas
 def test_base_vem_da_segmentacao_so_com_os_finais_da_celeste():
     p = config.parametros()["leads_perdidos"]
-    assert p["fonte"]["origem"] == "segmentacao" and p["escopo_finais"] == [0, 1, 2, 3]
+    assert p["fonte"]["origem"] == "segmentacao" and p["escopo_finais"] == [0, 1, 2, 3, 4]   # 14/12/2026 (clínica): entrou o final 4
     sql = base_leads.sql_base_segmentacao(p)
     assert "vw_leads_perdidos_segmentacao" in sql and "responsavel = 'Celeste'" in sql
     assert "mktzap_history_id" in sql and "mktzap_protocolo" in sql
-    assert base_leads.no_escopo("5511999990003", p) and not base_leads.no_escopo("5511999990004", p)
+    assert base_leads.no_escopo("5511999990003", p) and base_leads.no_escopo("5511999990004", p) and not base_leads.no_escopo("5511999990005", p)
     assert base_leads.no_escopo("5511999990009", dict(p, escopo_finais=[]))   # sem escopo = todos
     assert not base_leads.no_escopo(None, p)
 

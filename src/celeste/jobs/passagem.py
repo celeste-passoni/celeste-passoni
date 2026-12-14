@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Passagem recepção → Celeste no MarketZap (decisão da clínica, 07/12/2026).
 
-O Lead Perdido da Celeste (24 h corridas sem agendar, celular de final 0 a 3) sai da caixinha da recepção e vai para a dela,
+O Lead Perdido da Celeste (24 h corridas sem agendar, celular de final 0 a 4) sai da caixinha da recepção e vai para a dela,
 mesmo que uma atendente esteja no atendimento. Para cada lead, na rodada (11h e 20h):
 
   1. TI Saúde, na hora: se o celular já tem consulta marcada, a Celeste não aborda;

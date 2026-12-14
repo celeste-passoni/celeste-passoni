@@ -191,8 +191,8 @@ def publicar_eficiencia(bq) -> dict:
 
 
 def publicar_segmentacao_perdidos(bq) -> dict:
-    """04/12/2026 (decisão da clínica): lead perdido = 24 h corridas sem agendar; celular de final 0 a 3 é da Celeste (0 e 1 às
-    11h, 2 e 3 às 20h) e de final 4 a 9 é da atendente de resgate. Recria a view `vw_leads_perdidos_segmentacao` a partir de
+    """04/12/2026 (decisão da clínica): lead perdido = 24 h corridas sem agendar; celular de final 0 a 4 é da Celeste
+    (14/12/2026: entrou o final 4; antes 0 a 3) e de final 5 a 9 é da atendente de resgate. Recria a view `vw_leads_perdidos_segmentacao` a partir de
     sql/vw_leads_perdidos_segmentacao.sql e grava a tabela `leads_perdidos_segmentacao` (cópia física, para o Power BI).
     Só lê a gold.leads; não altera nada da clínica."""
     from pathlib import Path

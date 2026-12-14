@@ -412,7 +412,7 @@ def test_publicar_funil_templates_grava_de_para_testes_e_view():
 
 
 def test_publicar_segmentacao_perdidos_cria_view_e_tabela_com_a_regra_de_24h():
-    """04/12/2026 (clínica): lead perdido = 24 h corridas; finais 0 e 1 Celeste às 11h, 2 e 3 Celeste às 20h, 4 a 9 atendente."""
+    """04/12/2026 (clínica): lead perdido = 24 h corridas; finais 0 a 4 da Celeste (o 4 entrou em 14/12/2026), 5 a 9 atendente."""
     from celeste.jobs import espelho
 
     class Job:
@@ -429,9 +429,9 @@ def test_publicar_segmentacao_perdidos_cria_view_e_tabela_com_a_regra_de_24h():
     assert view.startswith("CREATE OR REPLACE VIEW `") and ".vw_leads_perdidos_segmentacao` AS" in view
     assert tabela.startswith("CREATE OR REPLACE TABLE `") and ".leads_perdidos_segmentacao` AS SELECT * FROM `" in tabela
     assert "INTERVAL 24 HOUR" in view and "dentro_2_dias_uteis" in view   # regra nova no filtro; a antiga só para comparar
-    for final, hora in ((0, 11), (1, 11), (2, 20), (3, 20)):
+    for final, hora in ((0, 11), (1, 11), (2, 20), (3, 20), (4, 11)):
         assert f"STRUCT({final}, 'Celeste', {hora}," in view or f"STRUCT({final} AS final_celular, 'Celeste' AS responsavel, {hora} AS hora_envio," in view
-    assert "COALESCE(r.responsavel, 'Atendente')" in view
+    assert "COALESCE(r.responsavel, 'Atendente')" in view and "STRUCT(5," not in view
     assert "numeros_teste" in view and "opt_out" in view and "'Não quer'" in view
     # só leitura da base da clínica: nada de escrita na gold
     assert "gold.leads`" in view and not any(p in view.upper() for p in ("UPDATE ", "DELETE ", "INSERT ", "MERGE "))

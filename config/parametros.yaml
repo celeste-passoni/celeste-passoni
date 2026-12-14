@@ -444,7 +444,7 @@ leads_perdidos:
     join: "nome + celular_sem_ddd = status.contato"      # como na query da clínica
     origem: "segmentacao"                                # 07/12/2026 (clínica): "segmentacao" = Leads Perdidos de 24 h corridas, lidos na hora da view abaixo | "funil" = frente 'Perdidos IA' de automacoes.resgate_leads_diario (base de 3 a 4 meses, até 07/12/2026)
     tabela_segmentacao: "vertical-theory-489419-a7.ia_atendimento.vw_leads_perdidos_segmentacao"   # SQL em src/celeste/jobs/sql/; o job de espelho recria a view
-  escopo_finais: [0, 1, 2, 3]                            # 04/12/2026 (clínica): a Celeste fica com os celulares de final 0 a 3; 4 a 9 são das atendentes. Vazio = todos
+  escopo_finais: [0, 1, 2, 3, 4]                         # 14/12/2026 (clínica): a Celeste fica com os celulares de final 0 a 4; 5 a 9 são das atendentes (de 04/12 a 13/12/2026: 0 a 3). Vazio = todos
   filtros:                                             # = query oficial da clínica (02/10/2026)
     janela_meses_min: 3                                # criados há MAIS de 3 meses...
     janela_meses_max: 4                                # ...e até 4 meses atrás. Quem já entrou na esteira fica até o fim do ciclo.
