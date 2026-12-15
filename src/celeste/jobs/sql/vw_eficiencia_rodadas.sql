@@ -145,6 +145,7 @@ marc_sem_template AS (   -- marcação da Celeste no período que o funil não a
   SELECT contato, MIN(data_marcacao) AS data_marcacao, MIN(data_consulta) AS data_consulta
   FROM `vertical-theory-489419-a7.ia_atendimento.funil_templates`
   WHERE marcou AND data_marcacao >= DATE '2026-12-08' AND codigo_fluxo IS DISTINCT FROM 'Consulta adicional'
+    AND (chamado OR codigo_fluxo IN ('Sem template', 'Lead novo'))   -- 14/12: a consulta movida para a T1 volta pelo envio dela (marc_movida)
     AND contato NOT IN (SELECT f.contato FROM funil f WHERE f.marcou AND f.enviado_em >= (SELECT em FROM inicio))
   GROUP BY contato
 ),
@@ -152,6 +153,16 @@ consultas_extras AS (   -- 12/12/2026: consultas a mais do mesmo contato (ver ca
   SELECT contato, data_marcacao, data_consulta, ROW_NUMBER() OVER (PARTITION BY contato ORDER BY data_marcacao, data_consulta) AS n
   FROM `vertical-theory-489419-a7.ia_atendimento.funil_templates`
   WHERE codigo_fluxo = 'Consulta adicional' AND data_marcacao >= DATE '2026-12-08'
+),
+marc_movida AS (   -- 14/12/2026: o funil passou a pôr na coluna T1 a consulta marcada depois de um template de fora da esteira
+  -- (retorno combinado, recontato, retomada): linha sem envio, com o codigo_fluxo do template. Aqui ela volta para o envio que a gerou.
+  SELECT m.contato, m.data_marcacao, m.data_consulta, f.enviado_em
+  FROM `vertical-theory-489419-a7.ia_atendimento.funil_templates` m
+  JOIN `vertical-theory-489419-a7.ia_atendimento.funil_templates` f
+    ON f.contato = m.contato AND f.chamado AND f.codigo_fluxo = m.codigo_fluxo AND f.data_envio <= m.data_marcacao
+  WHERE m.marcou AND NOT m.chamado AND m.data_marcacao >= DATE '2026-12-08'
+    AND m.codigo_fluxo NOT IN ('Sem template', 'Lead novo', 'Consulta adicional')
+  QUALIFY ROW_NUMBER() OVER (PARTITION BY m.contato ORDER BY f.enviado_em DESC) = 1
 ),
 linhas AS (
   SELECT j.origem, j.contato, j.codigo, j.template, j.inicio_em,
@@ -162,15 +173,16 @@ linhas AS (
     IF(j.origem = 'Template', COALESCE(f.respondeu, FALSE), nj.primeira_resposta_em IS NOT NULL) AS respondeu,
     IF(j.origem = 'Template', f.primeira_resposta_em, nj.primeira_resposta_em) AS primeira_resposta_em,
     IF(j.origem = 'Template', f.botao_clicado, NULL) AS botao_clicado,
-    IF(j.origem = 'Template', COALESCE(f.marcou, FALSE), ms.contato IS NOT NULL) AS agendou,
-    COALESCE(f.data_marcacao, ms.data_marcacao) AS data_marcacao,
-    COALESCE(f.data_consulta, ms.data_consulta) AS data_consulta,
+    IF(j.origem = 'Template', COALESCE(f.marcou, FALSE) OR mm.contato IS NOT NULL, ms.contato IS NOT NULL) AS agendou,
+    COALESCE(f.data_marcacao, mm.data_marcacao, ms.data_marcacao) AS data_marcacao,
+    COALESCE(f.data_consulta, mm.data_consulta, ms.data_consulta) AS data_consulta,
     nj.clique_em, nj.escreveu_em, nj.pediu_cadastro, nj.formulario_em, nj.mensagens_do_lead, nj.mensagens_da_celeste,
     cae.em AS celeste_antes_da_escrita_em,
     tc.mediana_s, tc.max_s, tc.respostas
   FROM janelas j
   LEFT JOIN funil f ON j.origem = 'Template' AND f.contato = j.contato AND f.enviado_em = j.inicio_em
   LEFT JOIN marc_sem_template ms ON j.origem = 'Conversa já aberta' AND ms.contato = j.contato
+  LEFT JOIN marc_movida mm ON j.origem = 'Template' AND mm.contato = j.contato AND mm.enviado_em = j.inicio_em
   LEFT JOIN na_janela nj ON nj.origem = j.origem AND nj.contato = j.contato AND nj.inicio_em = j.inicio_em
   LEFT JOIN celeste_antes_da_escrita cae ON cae.contato = j.contato AND cae.inicio_em = j.inicio_em
   LEFT JOIN tempo_celeste tc ON tc.contato = j.contato AND tc.inicio_em = j.inicio_em
