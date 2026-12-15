@@ -402,9 +402,10 @@ SELECT
   COALESCE(d.data_disponibilizacao, DATE(ml.primeira, 'America/Sao_Paulo'), ms.data_marcacao),   -- 09/12: fora da base, a data é o 1º contato do lead (entra no filtro do mês)
   DATE_TRUNC(COALESCE(d.data_disponibilizacao, DATE(ml.primeira, 'America/Sao_Paulo'), ms.data_marcacao), MONTH),
   -- 14/12/2026 (clínica): consulta marcada por quem a Celeste atendeu como LEAD NOVO (chegou e foi direto para ela, sem template)
-  -- fica FORA da matriz T1–T3: etapa 'Lead novo', etapa_ordem 98, codigo_fluxo 'Lead novo'. O funil dos Leads Perdidos não muda.
+  -- tem codigo_fluxo 'Lead novo' (de manhã ficava fora da matriz, etapa_ordem 98; à noite a clínica pediu na coluna T1). Chamados não mudam.
   -- Se o lead novo não marca em 24 h, entra na esteira, recebe o T1 e a marcação dele passa a ser a linha normal do template.
-  IF(ln.contato IS NOT NULL, 'Lead novo', 'T1'), IF(ln.contato IS NOT NULL, 98, 1), IF(ln.contato IS NOT NULL, 'Lead novo', 'Sem template'), NULL, NULL, NULL, NULL, NULL, NULL,   -- etapa … envio_na_etapa (09/12: 'Sem template' fica na coluna T1 do Power BI; codigo_fluxo identifica)
+  'T1', 1, IF(ln.contato IS NOT NULL, 'Lead novo', 'Sem template'),   -- 14/12/2026 (noite, clínica): lead novo também na coluna T1 (a tabela do Power BI só mostra T1–T3)
+  NULL, NULL, NULL, NULL, NULL, NULL,   -- etapa … envio_na_etapa (09/12: 'Sem template' fica na coluna T1 do Power BI; codigo_fluxo identifica)
   FALSE, FALSE, NULL,
   COALESCE(DATE(ml.primeira, 'America/Sao_Paulo'), ms.data_marcacao), DATE_TRUNC(COALESCE(DATE(ml.primeira, 'America/Sao_Paulo'), ms.data_marcacao), MONTH),
   NULL,                                                                        -- disponibilizado … status_entrega (data_envio = 1º contato; chamado continua FALSE)
@@ -424,7 +425,8 @@ LEFT JOIN (SELECT contato, MIN(recebido_em) AS primeira, COUNT(*) AS qtd FROM ms
 LEFT JOIN (SELECT DISTINCT CAST(contato AS STRING) AS contato FROM `vertical-theory-489419-a7.ia_atendimento.conversas`
            WHERE lead_novo = TRUE AND NOT COALESCE(teste, FALSE)) ln ON ln.contato = ms.contato
 WHERE ms.contato NOT IN (SELECT contato FROM marc_atrib)
-)
+),
+tudo AS (
 SELECT * FROM saida
 UNION ALL
 -- 12/12/2026: consulta a mais do mesmo contato (ver cabeçalho). Cópia da linha em que o lead marcou, só com os dados da consulta.
@@ -444,3 +446,32 @@ SELECT s.* REPLACE (
     FALSE AS teve_venda, IF(FALSE, s.data_venda, NULL) AS data_venda, 0 AS faturamento)
 FROM marc_extra x
 JOIN saida s ON s.contato = x.contato AND s.marcou
+),
+-- 14/12/2026 (clínica: "por que retorno combinado não aparece no Funil - Celeste?" / "pode colocar no T1"): a tabela do Power BI só
+-- mostra as etapas T1–T3 (filtro etapa_ordem < 5). Consulta marcada depois de um template de fora da esteira (retorno combinado,
+-- recontato, retomada de conversa) ficava escondida. De 01/12/2026 em diante ela vai para a coluna T1: a linha do envio continua
+-- na etapa dela SEM a marcação (chamado, entrega e resposta não mudam de lugar: Leads Chamados não muda) e nasce uma linha em T1
+-- só com a consulta (chamado/disponibilizado/respondeu FALSE, codigo_fluxo do template). Out/nov ficam como publicados.
+marcado AS (
+  SELECT *, COALESCE(marcou AND etapa_ordem BETWEEN 4 AND 97 AND data_marcacao >= DATE '2026-12-01', FALSE) AS fora_da_matriz FROM tudo
+)
+SELECT * EXCEPT (fora_da_matriz) REPLACE (
+    IF(fora_da_matriz, FALSE, marcou) AS marcou, IF(fora_da_matriz, NULL, data_marcacao) AS data_marcacao,
+    IF(fora_da_matriz, NULL, data_consulta) AS data_consulta,
+    IF(fora_da_matriz, FALSE, consulta_no_mes_da_marcacao) AS consulta_no_mes_da_marcacao,
+    IF(fora_da_matriz, FALSE, consulta_decorrida) AS consulta_decorrida, IF(fora_da_matriz, FALSE, compareceu) AS compareceu,
+    IF(fora_da_matriz, NULL, data_comparecimento) AS data_comparecimento, IF(fora_da_matriz, FALSE, teve_venda) AS teve_venda,
+    IF(fora_da_matriz, NULL, data_venda) AS data_venda, IF(fora_da_matriz, 0, faturamento) AS faturamento)
+FROM marcado
+UNION ALL
+SELECT * EXCEPT (fora_da_matriz) REPLACE (
+    'T1' AS etapa, 1 AS etapa_ordem,
+    IF(FALSE, motivo_envio, NULL) AS motivo_envio, IF(FALSE, envio_na_etapa, NULL) AS envio_na_etapa,
+    FALSE AS disponibilizado, FALSE AS chamado, IF(FALSE, enviado_em, NULL) AS enviado_em,
+    IF(FALSE, status_entrega, NULL) AS status_entrega, FALSE AS entregue, FALSE AS lido, FALSE AS falhou,
+    FALSE AS respondeu, IF(FALSE, primeira_resposta_em, NULL) AS primeira_resposta_em,
+    IF(FALSE, horas_ate_resposta, NULL) AS horas_ate_resposta, IF(FALSE, botao_clicado, NULL) AS botao_clicado,
+    IF(FALSE, tipo_resposta, NULL) AS tipo_resposta, FALSE AS com_interesse, FALSE AS sem_interesse, FALSE AS texto_livre,
+    IF(FALSE, mensagens_do_lead, NULL) AS mensagens_do_lead)
+FROM marcado
+WHERE fora_da_matriz

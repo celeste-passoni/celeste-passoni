@@ -143,10 +143,13 @@ def test_prompt_tem_a_regra_do_lead_novo_e_os_exemplos():
     assert "roteiro da recepção" not in texto.lower() and "Você se identifica com alguma dessas imagens" not in texto
 
 
-def test_funil_separa_a_consulta_do_lead_novo_da_matriz_dos_perdidos():
+def test_funil_poe_a_consulta_do_lead_novo_e_do_retorno_combinado_na_coluna_t1():
+    """14/12/2026 (noite, clínica): a tabela do Power BI só mostra T1–T3; lead novo e template de fora da esteira vão para a T1."""
     from pathlib import Path
     sql = (Path(config.RAIZ) / "src" / "celeste" / "jobs" / "sql" / "vw_funil_templates.sql").read_text(encoding="utf-8")
-    assert "IF(ln.contato IS NOT NULL, 'Lead novo', 'T1'), IF(ln.contato IS NOT NULL, 98, 1), IF(ln.contato IS NOT NULL, 'Lead novo', 'Sem template')" in sql
+    assert "'T1', 1, IF(ln.contato IS NOT NULL, 'Lead novo', 'Sem template')" in sql
+    assert "marcou AND etapa_ordem BETWEEN 4 AND 97 AND data_marcacao >= DATE '2026-12-01'" in sql   # out/nov como publicados
+    assert "FALSE AS disponibilizado, FALSE AS chamado" in sql.split("FROM marcado")[1]              # a linha nova não conta como chamado
     assert "lead_novo = TRUE AND NOT COALESCE(teste, FALSE)" in sql
     from celeste.jobs import espelho
     assert espelho.COLUNAS_GARANTIDAS["conversas"]["lead_novo"] == "BOOL"
