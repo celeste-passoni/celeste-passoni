@@ -181,7 +181,9 @@ def contexto_lead(conversa: dict) -> str:
             # 13/11/2026 (caso "Deus É Fiel"): o nome vem do perfil do WhatsApp e nem sempre é de pessoa
             linhas.append(f"- Nome no perfil/cadastro: {v} (o sistema NÃO reconheceu como nome de pessoa. Se for frase, expressão religiosa, "
                           "apelido de perfil, cargo, empresa ou emoji, NUNCA chame o lead por ele: fale sem nome e, na apresentação, pergunte "
-                          '"Por gentileza, com quem eu falo?"; quando ele responder, chame registrar_nome. Só use se for claramente o nome próprio de uma pessoa.)')
+                          '"Por gentileza, com quem eu falo?"; quando ele responder, chame registrar_nome. Se parece nome de pessoa com grafia '
+                          'incomum (letras repetidas, sem acento, estrangeiro), também NÃO use nem corrija a grafia: pergunte "Como você prefere ser '
+                          'chamado?" e use exatamente o que ele disser.)')
         elif v:
             linhas.append(f"- {rotulo}: {v}")
     return "\n".join(linhas)
