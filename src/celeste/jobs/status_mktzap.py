@@ -19,6 +19,14 @@ from typing import Optional
 log = logging.getLogger(__name__)
 
 STATUS = {"Lido": "read", "Entregue": "delivered", "Enviado": "sent", "Erro": "failed"}
+# 16/12/2026: o MarketZap devolve só o texto do erro; a esteira decide pelo código da Meta (`disparos.falhas_que_param_esteira`)
+CODIGOS = {"a meta optou por não enviar": 131049, "mensagem não entregue": 131026,
+           "optou por não receber mais mensagens de marketing": 131050, "parte de um experimento": 130472}
+
+
+def codigo_do_erro(titulo: Optional[str]) -> Optional[int]:
+    t = (titulo or "").lower()
+    return next((c for trecho, c in CODIGOS.items() if trecho in t), None)
 FINAIS = {"read", "failed"}
 TOLERANCIA = timedelta(minutes=15)   # entre a hora gravada no envio e a mensagem HSM no MarketZap
 
@@ -101,7 +109,7 @@ def _um_lead(db, mz, celular: str, lead: dict, desde: datetime) -> tuple[int, in
         hsm.extend(mensagens_hsm(mz.mensagens(int(h), desde=desde - timedelta(hours=1))))
     achados = casar(envios, hsm)
     for w, s in achados.items():
-        erros = [{"title": s["erro"]}] if s["erro"] else None
+        erros = [{"title": s["erro"], "code": codigo_do_erro(s["erro"])}] if s["erro"] else None
         db.collection("status_entrega").document(w).set({
             "para": celular, "status": s["status"], "erros": erros, "em": s["em"], "origem": "mktzap",
             "meta_wamid": s["meta_wamid"]}, merge=True)

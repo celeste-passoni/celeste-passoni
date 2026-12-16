@@ -168,7 +168,7 @@ def test_horario_de_disparo():
     assert not disparos.dentro_do_horario(datetime(2026, 12, 8, 19, 10, tzinfo=sp)) and disparos.dentro_do_horario(datetime(2026, 12, 8, 19, 30, tzinfo=sp))
     assert disparos.dentro_do_horario(datetime(2026, 12, 8, 11, 0, tzinfo=sp)) and disparos.dentro_do_horario(datetime(2026, 12, 8, 12, 59, tzinfo=sp))
     assert disparos.dentro_do_horario(datetime(2026, 12, 8, 21, 30, tzinfo=sp))
-    assert not disparos.dentro_do_horario(datetime(2026, 12, 8, 10, 0, tzinfo=sp)) and not disparos.dentro_do_horario(datetime(2026, 12, 8, 13, 30, tzinfo=sp))
+    assert not disparos.dentro_do_horario(datetime(2026, 12, 8, 10, 0, tzinfo=sp)) and not disparos.dentro_do_horario(datetime(2026, 12, 8, 16, 0, tzinfo=sp))   # 16/12/2026: manhã até as 16h
     assert not disparos.dentro_do_horario(datetime(2026, 12, 8, 22, 0, tzinfo=sp))
     assert disparos.dentro_do_horario(datetime(2026, 12, 12, 11, 30, tzinfo=sp)) and disparos.dentro_do_horario(datetime(2026, 12, 13, 20, 5, tzinfo=sp))   # sábado e domingo
     # sem rodadas, vale a faixa de horário de antes
@@ -708,3 +708,41 @@ def test_espelho_poe_na_frente_as_linhas_com_campo_novo():
     from celeste.jobs import espelho
     linhas = [{"a": 1}, {"a": 2}, {"a": 3, "b": None}, {"a": 4, "interna": True}]
     assert espelho.campos_na_frente(linhas) == [{"a": 1}, {"a": 4, "interna": True}, {"a": 2}, {"a": 3, "b": None}]
+
+
+
+def test_falhas_do_mktzap_pelo_texto_e_pausa_por_falhas_seguidas():
+    """16/12/2026 (clínica): o MarketZap devolve só o texto do erro. "Mensagem não entregue" e opt-out de marketing tiram da esteira;
+    3 falhas seguidas "A Meta optou por não enviar" pausam 30 dias; experimento da Meta segue."""
+    from unittest.mock import MagicMock
+    from celeste.jobs.status_mktzap import codigo_do_erro
+    assert codigo_do_erro("Mensagem não entregue") == 131026 and codigo_do_erro("A Meta optou por não enviar essa mensagem") == 131049
+    assert codigo_do_erro("O destinatário optou por não receber mais mensagens de marketing.") == 131050
+    assert codigo_do_erro("Número do usuário é parte de um experimento") == 130472 and codigo_do_erro(None) is None
+
+    def lead_com(*titulos):
+        st = {f"w{i}": {"status": "failed", "erros": [{"title": t}]} if t else {"status": "read"} for i, t in enumerate(titulos)}
+        db = MagicMock()
+        db.collection.side_effect = lambda c: MagicMock(document=lambda i: MagicMock(get=lambda: MagicMock(to_dict=lambda: st.get(i, {}) if c == "status_entrega" else {})))
+        lead = {"passo": 2, "status_ia": "Template enviado (2°)", "templates_enviados": [{"wamid": f"w{i}"} for i in range(len(titulos))]}
+        disparos._completar_resposta_e_entrega(db, lead)
+        return lead
+    meta = "A Meta optou por não enviar essa mensagem"
+    assert lead_com(None, "Mensagem não entregue")["falha_entrega"] == 131026
+    tres = lead_com(meta, meta, meta)
+    assert tres["falha_entrega"] == 131049 and tres["falhas_seguidas"] == 3
+    assert lead_com("", meta, meta)["falhas_seguidas"] == 2
+    base = dict(status_ia="Template enviado (1°)", passo=1, ultimo_template_em=AGORA - timedelta(days=1))
+    assert disparos.decidir(_lead(**base, falha_entrega=131026), AGORA) is None
+    assert disparos.decidir(_lead(**base, falha_entrega=131049, falhas_seguidas=3), AGORA) is None
+    assert disparos.decidir(_lead(**base, falha_entrega=131049, falhas_seguidas=2), AGORA).template == "T2"
+    passou = dict(base, ultimo_template_em=AGORA - timedelta(days=31))
+    assert disparos.decidir(_lead(**passou, falha_entrega=131049, falhas_seguidas=3), AGORA) is not None   # depois de 30 dias tenta de novo
+
+
+def test_rodada_da_manha_vai_ate_as_16h():
+    from datetime import datetime
+    d = disparos.config.parametros()["disparos"]
+    em = lambda h, m: datetime(2026, 12, 17, h, m, tzinfo=disparos.FUSO)
+    assert disparos.rodada_atual(em(15, 50), d) == 11 and disparos.rodada_atual(em(16, 0), d) is None
+    assert disparos.rodada_atual(em(21, 50), d) == 19 and disparos.rodada_atual(em(22, 0), d) is None

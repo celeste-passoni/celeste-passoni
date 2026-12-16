@@ -39,7 +39,7 @@ def test_rodadas_das_11h_e_das_19h30_todos_os_dias():
     assert d["canal"] == "mktzap" and d["rodadas"] == [11, "19:30"]   # 10/12/2026 (clínica): noite às 19h30 (era 20h)
     assert disparos.rodada_atual(datetime(2026, 12, 8, 11, 0, tzinfo=SP), d) == 11
     assert disparos.rodada_atual(datetime(2026, 12, 8, 12, 50, tzinfo=SP), d) == 11
-    assert disparos.rodada_atual(datetime(2026, 12, 8, 13, 40, tzinfo=SP), d) is None
+    assert disparos.rodada_atual(datetime(2026, 12, 8, 16, 0, tzinfo=SP), d) is None   # 16/12/2026: manhã até as 16h
     assert disparos.rodada_atual(datetime(2026, 12, 8, 19, 20, tzinfo=SP), d) is None   # o Scheduler chama às 19h00–19h20: recusado
     assert disparos.rodada_atual(datetime(2026, 12, 8, 19, 30, tzinfo=SP), d) == 19
     assert disparos.rodada_atual(datetime(2026, 12, 13, 21, 50, tzinfo=SP), d) == 19   # domingo, última passada
@@ -53,7 +53,7 @@ def test_so_o_estoque_do_primeiro_dia_e_dividido_por_final():
     assert disparos.finais_da_rodada(datetime(2026, 12, 8, 11, 5, tzinfo=SP), d) == {0, 1}
     assert disparos.finais_da_rodada(datetime(2026, 12, 8, 20, 5, tzinfo=SP), d) == {2, 3}
     assert disparos.finais_da_rodada(datetime(2026, 12, 9, 11, 5, tzinfo=SP), d) is None    # do segundo dia em diante: sem divisão
-    assert disparos.finais_da_rodada(datetime(2026, 12, 8, 15, 0, tzinfo=SP), d) is None    # fora de rodada
+    assert disparos.finais_da_rodada(datetime(2026, 12, 8, 17, 0, tzinfo=SP), d) is None    # fora de rodada
     # estoque = já tinha 24 h quando a primeira rodada do dia começou; quem completa as 24 h depois vai na rodada seguinte, com qualquer final
     as20 = datetime(2026, 12, 8, 20, 5, tzinfo=SP)
     assert disparos.no_estoque({"lead_created_at": datetime(2026, 12, 6, 15, 0, tzinfo=SP)}, as20, d)

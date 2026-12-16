@@ -45,10 +45,11 @@ def rodada_atual(agora: Optional[datetime] = None, d: Optional[dict] = None) -> 
     da rodada em curso (19 para "19:30"), ou None."""
     d = d or config.parametros()["disparos"]
     agora = agora or datetime.now(FUSO)
-    dur = max(1.0, float(d.get("rodada_duracao_horas") or 1))
+    padrao = max(1.0, float(d.get("rodada_duracao_horas") or 1))
+    por_rodada = {str(k): float(v) for k, v in (d.get("rodada_duracao_por_inicio") or {}).items()}   # 16/12/2026: manhã mais longa
     agora_min = agora.hour * 60 + agora.minute
     return next((_inicio_min(h) // 60 for h in (d.get("rodadas") or [])
-                 if _inicio_min(h) <= agora_min < _inicio_min(h) + dur * 60), None)
+                 if _inicio_min(h) <= agora_min < _inicio_min(h) + por_rodada.get(str(h), padrao) * 60), None)
 
 
 def dentro_do_horario(agora: Optional[datetime] = None, d: Optional[dict] = None) -> bool:
@@ -176,6 +177,10 @@ def decidir(lead: dict, agora: datetime, tarde_livre_hoje: Optional[bool] = None
         return None
     if lead.get("falha_entrega") in set(d.get("falhas_que_param_esteira") or []):
         return None
+    pausa = d.get("pausa_por_falha") or {}   # 16/12/2026 (clínica): 3 falhas seguidas "a Meta optou por não enviar" = 30 dias sem template
+    if (pausa and lead.get("falha_entrega") == int(pausa.get("codigo") or 0) and int(lead.get("falhas_seguidas") or 0) >= int(pausa.get("seguidas") or 3)
+            and ultimo_tpl and _dt(ultimo_tpl) + timedelta(days=int(pausa.get("dias") or 30)) > agora):
+        return None
     # 07/12/2026 (clínica): o número oficial (MarketZap) passou a ser o da Celeste. Quem estava no meio da esteira no número
     # antigo e nunca respondeu recomeça pelo primeiro contato no canal novo, com um intervalo mínimo desde o último template.
     canal_atual = d.get("canal") or "meta"
@@ -246,11 +251,26 @@ def _completar_resposta_e_entrega(db, lead: dict) -> None:
     if lead.get("conversa_id"):
         conv = db.collection("conversas").document(lead["conversa_id"]).get().to_dict() or {}
         lead["respondeu_em"] = conv.get("primeira_msg_lead_em") or conv.get("ultima_msg_lead_em")
-    wamid = ((lead.get("templates_enviados") or [{}])[-1] or {}).get("wamid")
-    if wamid:
-        st = db.collection("status_entrega").document(wamid).get().to_dict() or {}
-        if st.get("status") == "failed":
-            lead["falha_entrega"] = next((e.get("code") for e in (st.get("erros") or []) if isinstance(e, dict)), None)
+    from celeste.jobs.status_mktzap import codigo_do_erro
+
+    def _codigo(wamid):
+        st = db.collection("status_entrega").document(wamid).get().to_dict() or {} if wamid else {}
+        if st.get("status") != "failed":
+            return None
+        e = next((x for x in (st.get("erros") or []) if isinstance(x, dict)), {})
+        return e.get("code") or codigo_do_erro(e.get("title"))   # 16/12/2026: status do MarketZap vem só com o texto
+    enviados = [t or {} for t in (lead.get("templates_enviados") or [])]
+    if enviados and enviados[-1].get("wamid"):
+        lead["falha_entrega"] = _codigo(enviados[-1]["wamid"])
+        # 16/12/2026 (clínica): falhas SEGUIDAS do mesmo código temporário (131049, "a Meta optou por não enviar") pausam o lead
+        pausa = config.parametros()["disparos"].get("pausa_por_falha") or {}
+        if pausa and lead["falha_entrega"] == int(pausa.get("codigo") or 0):
+            seguidas = 1
+            for t in reversed(enviados[:-1][-(int(pausa.get("seguidas") or 3) - 1):]):
+                if _codigo(t.get("wamid")) != lead["falha_entrega"]:
+                    break
+                seguidas += 1
+            lead["falhas_seguidas"] = seguidas
 
 
 TRAVA_MINUTOS = 35   # uma rodada de 100 envios leva ~17 min; a trava expira sozinha se o processo morrer

@@ -71,7 +71,7 @@ deploy_jobs() {
     fi
   }
   agendar celeste-carregar-base "0 6 * * *"        /jobs/carregar-base
-  agendar celeste-disparos      "*/10 11-12,19-21 * * *"  /jobs/disparos   # 10/12/2026 (clínica): noite às 19h30 (o job recusa 19h00–19h20, fora de disparos.rodadas). 07/12/2026 (clínica): rodadas das 11h e das 20h, todos os dias (disparos.rodadas); a cada 10 min dentro da rodada para dar conta do volume e tentar de novo quem estava em conversa ao vivo. Antes: de hora em hora, 9h–18h
+  agendar celeste-disparos      "*/10 11-15,19-21 * * *"  /jobs/disparos   # 16/12/2026 (clínica): manhã até as 16h (disparos.rodada_duracao_por_inicio). 10/12/2026 (clínica): noite às 19h30 (o job recusa 19h00–19h20, fora de disparos.rodadas). 07/12/2026 (clínica): rodadas das 11h e das 20h, todos os dias (disparos.rodadas); a cada 10 min dentro da rodada para dar conta do volume e tentar de novo quem estava em conversa ao vivo. Antes: de hora em hora, 9h–18h
   agendar celeste-espelho       "0 0,21 * * *"      /jobs/espelho        # 11/11/2026 (clínica): 21h, para o BI ter o dia ainda à noite; a rodada da meia-noite (era 00:30) fecha o dia anterior completo para o funil_templates D-1
   agendar celeste-lembretes     "0 9-19 * * *"    /jobs/lembretes      # retomada no mesmo dia, todos os dias (06/11/2026); ligado pela clínica em 06/11/2026
   agendar celeste-rotinas-consulta "0 7-19 * * *"  /jobs/rotinas-consulta   # lembretes da consulta agendada (C48/C24/CHOJ); nasce PAUSADO

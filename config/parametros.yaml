@@ -629,6 +629,7 @@ disparos:
   # primeira rodada depois de completar 24 h corridas da criação. Cada rodada fica aberta `rodada_duracao_horas` (o Cloud Scheduler
   # chama o job várias vezes dentro dela: dá conta do volume e tenta de novo quem estava em conversa ao vivo com a recepção).
   rodadas: [11, "19:30"]                # 10/12/2026 (clínica): a rodada da noite começa às 19h30, todos os dias (era 20h)
+  rodada_duracao_por_inicio: { 11: 5 }  # 16/12/2026 (clínica, finais 0 a 9): a rodada da manhã vai das 11h às 16h (o Scheduler chama até 15h50); a da noite segue 19h30–22h
   rodada_duracao_horas: 2.5             # 11h–13h30 e 19h30–22h (o Scheduler chama até 12h50 e 21h50); antes 2 h
   divisao_por_final:                    # só o ESTOQUE do primeiro dia é dividido: metade às 11h, metade às 20h. Fora destas datas, sem divisão
     "2026-12-08": { 11: [0, 1], 20: [2, 3] }
@@ -677,7 +678,8 @@ disparos:
                                         # de novo); só o opt-out tira da esteira. Antes: 2 ciclos e status "Sem resposta (esteira encerrada)"
   # 29/10/2026 (decisão da clínica): a esteira (T2 em diante) só segue para quem NUNCA respondeu. Qualquer mensagem do lead
   # (normal, resposta automática, "não quero") tira da esteira. Falhas de entrega definitivas do último template também param:
-  falhas_que_param_esteira: [131050, 131026]   # 131050 = parou de receber marketing; 131026 = número não recebe. (130472, experimento da Meta, segue)
+  pausa_por_falha: { codigo: 131049, seguidas: 3, dias: 30 }   # 16/12/2026 (clínica): 3 templates seguidos com "A Meta optou por não enviar" → 30 dias sem template; depois tenta de novo
+  falhas_que_param_esteira: [131050, 131026]   # 16/12/2026: o código vem também do texto do erro do MarketZap (status_mktzap.CODIGOS). 131050 = parou de receber marketing; 131026 = número não recebe. (130472, experimento da Meta, segue)
   template_por_status:                  # recontato de quem respondeu e parou (dias em leads_perdidos.recontato_por_status_ia)
     "Irá nos retornar": T2r                   # 29/10/2026: o T2 da esteira (vídeo) é só para quem não respondeu; o recontato usa o T2 antigo
     "Agora não": T2r
