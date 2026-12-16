@@ -587,6 +587,10 @@ mktzap:
     ativo: true                         # dela pelos 30 dias até o recontato). O lead segue na esteira; o template de recontato abre um atendimento novo
     status_id: 61827                    # motivo "Insucesso" (escolha da clínica, 14/12/2026)
     usuario_id: 98758
+  finalizar_nao_e_lead:                 # 16/12/2026 (clínica): a Celeste marcou "Não é lead" (empresa, fornecedor, engano, robô) → fecha o atendimento na hora
+    ativo: true
+    status_id: 61827                    # motivo "Insucesso" (não existe motivo "Não é lead" no MarketZap)
+    usuario_id: 98758
   usuario_celeste_id: 98758             # usuário "Celeste" do MarketZap
   celeste_responsavel: true             # 09/12/2026 (clínica): a Celeste fica como "Responsável" (operador) nos atendimentos dela no setor 40523.
                                         # Template, lead que volta e passagem recepção → Celeste: transfer-operator para ela. A passagem para a equipe

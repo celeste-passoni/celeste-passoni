@@ -244,6 +244,9 @@ def responder(p: Pedido):
             _finalizar_no_mktzap(ref, conv, mt, "finalizar_ja_agendada", "consulta já agendada")
         elif conv.get("status") == "Achou caro":   # 14/12/2026: "ok, obrigado" depois de achar caro: a caixinha volta a ficar fechada
             _finalizar_no_mktzap(ref, conv, mt, "finalizar_achou_caro", "lead achou caro")
+        elif conv.get("status") == "Não é lead":   # 16/12/2026: escreveu de novo depois de marcado: a caixinha volta a ficar fechada
+            ref.set({"aberta": False}, merge=True)
+            _finalizar_no_mktzap(ref, conv, mt, "finalizar_nao_e_lead", "não é lead")
         return {"ok": True, "enviado": 0, "sem_resposta": calar}
 
     # abertura sem modelo (15/10/2026): conversa nova, não vinda de template, cuja 1ª mensagem é só um cumprimento
@@ -390,6 +393,10 @@ def responder(p: Pedido):
         # 14/12/2026 (clínica): achou caro → a Celeste se despede e fecha o atendimento no MarketZap como "Insucesso".
         # A conversa dela segue aberta: se o lead voltar a escrever, ela responde; em 30 dias a esteira procura de novo.
         _finalizar_no_mktzap(ref, conv, mt, "finalizar_achou_caro", "lead achou caro")
+    elif conv.get("status") == "Não é lead":
+        # 16/12/2026 (clínica, caso da barbearia com robô): "Não é lead" (empresa, fornecedor, engano) → a caixinha fecha no MarketZap
+        # na hora, com ou sem balão de despedida. A conversa da Celeste já fica fechada e fora dos lembretes e da esteira.
+        _finalizar_no_mktzap(ref, conv, mt, "finalizar_nao_e_lead", "não é lead")
     return {"ok": True, "enviado": enviados, "modelo": res.modelo, "custo_usd": round(res.custo_usd, 5)}
 
 
