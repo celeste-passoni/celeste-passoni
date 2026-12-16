@@ -19,6 +19,7 @@ import sys
 from fastapi import FastAPI
 
 import os
+from datetime import datetime
 
 from celeste.jobs import base_leads, campanhas, disparos, espelho, lembretes, passagens, relatorio_agendamentos, retornos, rotinas_consulta
 
@@ -63,6 +64,11 @@ def job_retornos(dry_run: bool = False, limite: int | None = None):
         resumo["retentativas"] = passagens.retentar_bloqueios(os.environ.get("URL_ORQUESTRADOR", ""), dry_run=dry_run)
     except Exception as e:   # noqa: BLE001
         logging.getLogger(__name__).error("nova tentativa dos bloqueios falhou: %s", str(e)[:200])
+    if datetime.now().minute % 10 == 0:   # 16/12/2026 (clínica): consulta agendada → atendimento fechado como "Sucesso" (a cada 10 min)
+        try:
+            resumo["agendados"] = passagens.fechar_agendados(dry_run=dry_run)
+        except Exception as e:   # noqa: BLE001
+            logging.getLogger(__name__).error("fechamento dos agendados falhou: %s", str(e)[:200])
     return resumo
 
 

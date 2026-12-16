@@ -591,6 +591,16 @@ mktzap:
     ativo: true
     status_id: 61827                    # motivo "Insucesso" (não existe motivo "Não é lead" no MarketZap)
     usuario_id: 98758
+  finalizar_fora_do_perfil:             # 16/12/2026 (clínica): status de saída → depois da despedida a Celeste fecha o atendimento
+    ativo: true
+    status_id: 61827                    # motivo "Insucesso"
+    usuario_id: 98758
+    status: ["Está em outra clínica", "Mora em outro Estado"]
+  finalizar_agendado:                   # 16/12/2026 (clínica): consulta marcada → o atendimento fecha como "Sucesso" (jobs/passagens.fechar_agendados)
+    ativo: true
+    status_id: 61830                    # motivo "Sucesso"
+    usuario_id: 98758
+    silencio_horas: 2                   # só depois deste tempo sem mensagem de ninguém; devendo os dados do cadastro (janela aberta), espera
   usuario_celeste_id: 98758             # usuário "Celeste" do MarketZap
   celeste_responsavel: true             # 09/12/2026 (clínica): a Celeste fica como "Responsável" (operador) nos atendimentos dela no setor 40523.
                                         # Template, lead que volta e passagem recepção → Celeste: transfer-operator para ela. A passagem para a equipe

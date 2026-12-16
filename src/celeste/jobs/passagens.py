@@ -117,3 +117,53 @@ def retentar_bloqueios(url_orquestrador: str, db=None, mz=None, agora: Optional[
             resumo["erros"] += 1
             log.error("nova tentativa da conversa %s falhou: %s", doc.id, str(e)[:200])
     return resumo
+
+
+def fechar_agendados(db=None, agora: Optional[datetime] = None, dry_run: bool = False) -> dict:
+    """16/12/2026 (clínica): consulta marcada pela Celeste → o atendimento fecha no MarketZap como "Sucesso" (`mktzap.finalizar_agendado`).
+    Não fecha na hora da marcação: depois dela a Celeste ainda pede os dados do cadastro e tira dúvidas. Fecha quando a conversa
+    está parada há `silencio_horas` e o lead não deve o cadastro (ou a janela de 24 h já acabou, e o lembrete em texto nem sairia).
+    Os lembretes da consulta saem por template e abrem atendimento novo. Só fecha o que está no setor da Celeste, com ela ou sem ninguém."""
+    from celeste.ferramentas.mktzap import MktZapErro
+    from celeste.orquestrador import lembretes_texto
+
+    f = (config.parametros().get("mktzap") or {}).get("finalizar_agendado") or {}
+    resumo = {"conferidos": 0, "fechados": 0, "sem_atendimento": 0, "erros": 0}
+    if not f.get("ativo") or not f.get("status_id") or not f.get("usuario_id"):
+        return resumo
+    agora = agora or datetime.now(timezone.utc)
+    db = db or firestore.Client(project=config.PROJETO_GCP)
+    silencio = timedelta(hours=float(f.get("silencio_horas", 2)))
+    for doc in db.collection("conversas").where(filter=firestore.FieldFilter("status", "==", "Agendado")).stream():
+        conv = doc.to_dict() or {}
+        if conv.get("canal") != "mktzap" or conv.get("modo", "ia") != "ia" or conv.get("teste"):
+            continue
+        ultima = max([x for x in (conv.get("ultima_msg_lead_em"), conv.get("ultima_msg_celeste_em")) if x] or [None], default=None)
+        feito = conv.get("mktzap_agendado_conferido_em")
+        if not ultima or agora - ultima < silencio or (feito and feito >= ultima):
+            continue
+        janela = conv.get("janela_24h_ate")
+        if janela and janela > agora and lembretes_texto.etapa(conv) == "cadastro":
+            continue   # devendo os dados do cadastro: a Celeste ainda cobra por texto neste atendimento
+        resumo["conferidos"] += 1
+        if dry_run:
+            continue
+        conv["id"] = doc.id
+        try:
+            r = canal.para_conversa(conv).finalizar(conv.get("wa_id") or conv["contato"], int(f["status_id"]), int(f["usuario_id"]))
+            resumo["fechados"] += 1
+            doc.reference.set({"mktzap_agendado_conferido_em": agora, "mktzap_finalizado_em": agora, "mktzap_finalizado_status_id": r["status_id"]}, merge=True)
+            doc.reference.collection("mensagens").document(f"mktzap-finalizado-{int(agora.timestamp())}").set({
+                "direcao": "sistema", "tipo": "finalizacao", "texto": f"[atendimento {r['protocolo']} finalizado no MarketZap: consulta agendada (Sucesso)]",
+                "recebido_em": agora, "gravado_em": firestore.SERVER_TIMESTAMP})
+        except MktZapErro as e:   # sem atendimento aberto, ou aberto com a equipe: nada a fechar; não confere de novo até a conversa andar
+            if "sem atendimento aberto" not in str(e) and "não é da Celeste" not in str(e):
+                resumo["erros"] += 1   # erro do MarketZap: tenta na próxima rodada
+                log.error("fechamento do agendado (conversa %s) falhou: %s", doc.id, str(e)[:200])
+                continue
+            resumo["sem_atendimento"] += 1
+            doc.reference.set({"mktzap_agendado_conferido_em": agora, "mktzap_agendado_conferido_nota": str(e)[:120]}, merge=True)
+        except Exception as e:   # noqa: BLE001  (erro do MarketZap: tenta na próxima rodada)
+            resumo["erros"] += 1
+            log.error("fechamento do agendado (conversa %s) falhou: %s", doc.id, str(e)[:200])
+    return resumo

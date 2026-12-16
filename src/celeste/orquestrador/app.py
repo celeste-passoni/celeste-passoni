@@ -244,6 +244,8 @@ def responder(p: Pedido):
             _finalizar_no_mktzap(ref, conv, mt, "finalizar_ja_agendada", "consulta já agendada")
         elif conv.get("status") == "Achou caro":   # 14/12/2026: "ok, obrigado" depois de achar caro: a caixinha volta a ficar fechada
             _finalizar_no_mktzap(ref, conv, mt, "finalizar_achou_caro", "lead achou caro")
+        elif conv.get("status") in _status_fora_do_perfil():   # 16/12/2026: "ok, obrigado" depois da despedida: fecha de novo
+            _finalizar_no_mktzap(ref, conv, mt, "finalizar_fora_do_perfil", f"fora do perfil: {conv.get('status')}")
         elif conv.get("status") == "Não é lead":   # 16/12/2026: escreveu de novo depois de marcado: a caixinha volta a ficar fechada
             ref.set({"aberta": False}, merge=True)
             _finalizar_no_mktzap(ref, conv, mt, "finalizar_nao_e_lead", "não é lead")
@@ -393,6 +395,10 @@ def responder(p: Pedido):
         # 14/12/2026 (clínica): achou caro → a Celeste se despede e fecha o atendimento no MarketZap como "Insucesso".
         # A conversa dela segue aberta: se o lead voltar a escrever, ela responde; em 30 dias a esteira procura de novo.
         _finalizar_no_mktzap(ref, conv, mt, "finalizar_achou_caro", "lead achou caro")
+    elif conv.get("status") in _status_fora_do_perfil() and enviados:
+        # 16/12/2026 (clínica): "Está em outra clínica" e "Mora em outro Estado" → depois da despedida a caixinha fecha (Insucesso).
+        # O lead segue na esteira (recontato em 90 dias); o template abre um atendimento novo.
+        _finalizar_no_mktzap(ref, conv, mt, "finalizar_fora_do_perfil", f"fora do perfil: {conv.get('status')}")
     elif conv.get("status") == "Não é lead":
         # 16/12/2026 (clínica, caso da barbearia com robô): "Não é lead" (empresa, fornecedor, engano) → a caixinha fecha no MarketZap
         # na hora, com ou sem balão de despedida. A conversa da Celeste já fica fechada e fora dos lembretes e da esteira.
@@ -1224,6 +1230,11 @@ def _passar_para_equipe_mktzap(ref, conv: dict, mt) -> None:
         "direcao": "sistema", "tipo": "passagem", "texto": f"[atendimento {r['protocolo']} transferido para o setor {r['setor']} no MarketZap]",
         "recebido_em": agora, "gravado_em": firestore.SERVER_TIMESTAMP})
     log.info("conversa %s passada para a equipe no MarketZap (setor %s)", conv.get("id"), r["setor"])
+
+
+def _status_fora_do_perfil() -> set[str]:
+    f = (config.parametros().get("mktzap") or {}).get("finalizar_fora_do_perfil") or {}
+    return set(f.get("status") or []) if f.get("ativo") else set()
 
 
 def _finalizar_no_mktzap(ref, conv: dict, mt, chave: str = "finalizar_opt_out", motivo: str = "lead não quer") -> bool:
