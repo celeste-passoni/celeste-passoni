@@ -59,6 +59,10 @@ def job_retornos(dry_run: bool = False, limite: int | None = None):
         resumo["passagens"] = passagens.conferir(dry_run=dry_run)
     except Exception as e:   # noqa: BLE001  (não derruba os retornos)
         logging.getLogger(__name__).error("conferência das passagens falhou: %s", str(e)[:200])
+    try:   # 16/12/2026: erro do MarketZap ao trazer o atendimento para a Celeste → tenta de novo sozinha
+        resumo["retentativas"] = passagens.retentar_bloqueios(os.environ.get("URL_ORQUESTRADOR", ""), dry_run=dry_run)
+    except Exception as e:   # noqa: BLE001
+        logging.getLogger(__name__).error("nova tentativa dos bloqueios falhou: %s", str(e)[:200])
     return resumo
 
 

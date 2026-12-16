@@ -545,6 +545,54 @@ def test_orquestrador_traz_atendimento_de_teste_para_o_setor_da_celeste(orq, mon
     assert "fora do setor" in r["ignorado"] and mt3.moveu == 0
 
 
+def test_erro_do_mktzap_ao_trazer_o_atendimento_tenta_de_novo_e_marca_para_a_rotina(orq, monkeypatch):
+    """16/12/2026 (caso final 1910): HTTP 500 na troca de setor. Tenta 3 vezes na hora; se passar, responde; se não, fica marcada
+    para a rotina de jobs tentar de novo. Setor protegido é regra: não marca."""
+    monkeypatch.setattr(orq.time, "sleep", lambda s: None)
+
+    class CanalInstavel(CanalFalso):
+        def __init__(self, falhas, erro="PUT /history/sector-change: HTTP 500"):
+            super().__init__(False, "atendimento no setor 32139, fora do setor da Celeste"); self.falhas, self.erro, self.vezes = falhas, erro, 0
+        def trazer_para_celeste(self):
+            self.vezes += 1
+            if self.vezes <= self.falhas:
+                raise RuntimeError(self.erro)
+            return True
+    conv = {"contato": "5511999990000", "canal": "mktzap", "id": "c1"}
+    mt = CanalInstavel(2)
+    assert orq._bloqueio_mktzap(MagicMock(), dict(conv), mt) is None and mt.vezes == 3
+    ref, mt = MagicMock(), CanalInstavel(9)
+    r = orq._bloqueio_mktzap(ref, dict(conv), mt)
+    gravado = ref.set.call_args[0][0]
+    assert "HTTP 500" in r["ignorado"] and mt.vezes == 3 and gravado["mktzap_retentar"] is True and "mktzap_retentativas" in gravado
+    ref, mt = MagicMock(), CanalInstavel(9, "atendimento 1-10 está no setor 34184 (protegido): não movido para a Celeste")
+    orq._bloqueio_mktzap(ref, dict(conv), mt)
+    assert mt.vezes == 1 and ref.set.call_args[0][0]["mktzap_retentar"] is False
+    ref = MagicMock()   # deu certo numa tentativa posterior: a marca sai
+    assert orq._bloqueio_mktzap(ref, dict(conv, mktzap_retentar=True), CanalFalso()) is None
+    assert {"mktzap_retentar": False} in [c[0][0] for c in ref.set.call_args_list]
+
+
+def test_rotina_tenta_de_novo_so_quem_continua_esperando(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from celeste.jobs import passagens
+    agora = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
+    base = {"aberta": True, "modo": "ia", "ultima": {"direcao": "lead"}, "mktzap_contact_id": "w1", "mktzap_bloqueio_em": agora - timedelta(minutes=10)}
+    convs = {"espera": dict(base), "recente": dict(base, mktzap_bloqueio_em=agora - timedelta(minutes=1)),
+             "equipe": dict(base, mktzap_contact_id="w2"), "velha": dict(base, mktzap_bloqueio_em=agora - timedelta(hours=20)),
+             "respondida": dict(base, ultima={"direcao": "celeste"})}
+    docs = []
+    for k, v in convs.items():
+        d = MagicMock(); d.id = k; d.to_dict.return_value = v; docs.append(d)
+    db = MagicMock(); db.collection.return_value.where.return_value.stream.return_value = docs
+    mz = MagicMock()
+    mz.atendimentos.side_effect = lambda contact_id=None, **k: [{"id": 1, "closed_at": None, "channel_id": passagens.canal.cfg()["canal_id"],
+                                                                 "first_operator_answer_at": "2026-12-16T11:00:00Z" if contact_id == "w2" else None}]
+    monkeypatch.setattr(passagens.canal, "atendimento_aberto", lambda lista, canal_id, *a: lista[0])
+    r = passagens.retentar_bloqueios("http://orq", db=db, mz=mz, agora=agora, dry_run=True)
+    assert r == {"pendentes": 5, "chamados": 1, "desistiu": 3, "erros": 0}
+
+
 def test_trazer_para_celeste_move_o_setor_e_tira_a_atendente():
     mz = MZ([_atendimento(10, setor=SETOR_PASSAGEM)])
     cz = _canal(mz, {"contato": "5511999990000"})

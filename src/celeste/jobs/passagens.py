@@ -68,3 +68,52 @@ def conferir(db=None, mz=None, agora: Optional[datetime] = None, dias: int = 21,
             resumo["erros"] += 1
             log.error("conferência da passagem da conversa %s falhou: %s", doc.id, str(e)[:200])
     return resumo
+
+
+def retentar_bloqueios(url_orquestrador: str, db=None, mz=None, agora: Optional[datetime] = None, dry_run: bool = False,
+                       espera_minutos: float = 3, limite_horas: float = 12, max_tentativas: int = 8) -> dict:
+    """16/12/2026 (caso final 1910): a Celeste não conseguiu trazer o atendimento para o setor dela por ERRO do MarketZap (HTTP 500)
+    e o lead ficou sem resposta. A conversa fica com `mktzap_retentar`; aqui ela é chamada de novo (/responder), desde que o lead
+    continue esperando: última mensagem dele, atendimento aberto, ninguém da equipe respondeu nem está de responsável."""
+    import requests
+    from google.auth.transport.requests import Request as GRequest
+    from google.oauth2 import id_token
+
+    agora = agora or datetime.now(timezone.utc)
+    db = db or firestore.Client(project=config.PROJETO_GCP)
+    resumo = {"pendentes": 0, "chamados": 0, "desistiu": 0, "erros": 0}
+    tok = None
+    for doc in db.collection("conversas").where(filter=firestore.FieldFilter("mktzap_retentar", "==", True)).stream():
+        conv = doc.to_dict() or {}
+        resumo["pendentes"] += 1
+        em = conv.get("mktzap_bloqueio_em")
+        if em and agora - em < timedelta(minutes=espera_minutos):
+            continue   # acabou de falhar: espera a próxima rodada
+        try:
+            desistir = (not conv.get("aberta", True) or conv.get("modo", "ia") != "ia" or (conv.get("ultima") or {}).get("direcao") != "lead"
+                        or not em or agora - em > timedelta(hours=limite_horas) or int(conv.get("mktzap_retentativas") or 0) >= max_tentativas
+                        or not conv.get("mktzap_contact_id"))
+            if not desistir:
+                mz = mz or canal.CanalMktZap({}).mz
+                h = canal.atendimento_aberto(mz.atendimentos(contact_id=conv["mktzap_contact_id"]), canal.cfg()["canal_id"])
+                celeste = canal.usuario_celeste()
+                dono = int(h.get("operator_assigned_id") or 0) if h else 0
+                desistir = h is None or bool(h.get("first_operator_answer_at")) or (dono and dono != celeste)   # a equipe já pegou
+            if desistir:
+                resumo["desistiu"] += 1
+                if not dry_run:
+                    doc.reference.set({"mktzap_retentar": False}, merge=True)
+                continue
+            resumo["chamados"] += 1
+            if dry_run:
+                continue
+            versao = agora.isoformat()
+            doc.reference.set({"debounce_versao": versao, "pendente_resposta": True}, merge=True)
+            tok = tok or id_token.fetch_id_token(GRequest(), url_orquestrador)
+            requests.post(f"{url_orquestrador}/responder", json={"conversa_id": doc.id, "versao": versao},
+                          headers={"Authorization": f"Bearer {tok}"}, timeout=300)
+            log.warning("conversa %s: nova tentativa de trazer o atendimento para a Celeste", doc.id)
+        except Exception as e:   # noqa: BLE001
+            resumo["erros"] += 1
+            log.error("nova tentativa da conversa %s falhou: %s", doc.id, str(e)[:200])
+    return resumo

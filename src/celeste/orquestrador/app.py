@@ -1129,6 +1129,7 @@ def _bloqueio_mktzap(ref, conv: dict, mt) -> dict | None:
         ref.set({"pendente_resposta": False, "mktzap_bloqueio": motivo, "mktzap_bloqueio_em": datetime.now(timezone.utc)}, merge=True)
         log.warning("conversa %s sem resposta: %s", conv.get("id"), motivo)
         return {"ok": True, "ignorado": f"MarketZap: {motivo}"}
+    falha_tecnica = False
     try:
         ok, motivo = mt.confirmar_atendimento(destino(conv))
     except Exception as e:   # noqa: BLE001  (MarketZap fora do ar: não responde agora; a mensagem fica pendente no histórico)
@@ -1138,16 +1139,33 @@ def _bloqueio_mktzap(ref, conv: dict, mt) -> dict | None:
         # o atendimento vem para o setor da Celeste. 07/12/2026 (clínica): vale para todo lead da Celeste (lead dela fica com ela):
         # se o MarketZap fechou o atendimento e o lead voltou a escrever, o novo nasce no setor da recepção e ela traz de volta.
         # Conversa que a Celeste passou à equipe não chega aqui (fica fechada, em modo humano).
-        try:
-            if getattr(mt, "atendimento", None) is None and hasattr(mt, "localizar_atendimento"):
-                mt.localizar_atendimento(destino(conv), tentativas=3)   # o atendimento novo pode levar alguns segundos para aparecer
-            ok = bool(mt.trazer_para_celeste())
-        except Exception as e:   # noqa: BLE001
-            motivo = f"{motivo}; falha ao trazer o atendimento para o setor da Celeste: {str(e)[:120]}"
+        base = motivo
+        for tentativa in range(3):
+            # 16/12/2026 (caso final 1910): o MarketZap devolveu HTTP 500 na troca de setor e o lead novo ficou 8 h sem resposta.
+            # Erro do MarketZap: tenta de novo na hora (3 vezes) e, se não der, a conversa fica marcada para a rotina de jobs
+            # (passagens.retentar_bloqueios) tentar de novo sozinha. Setor protegido (Médicos/Gerência) é regra, não erro: sem nova tentativa.
+            try:
+                if getattr(mt, "atendimento", None) is None and hasattr(mt, "localizar_atendimento"):
+                    mt.localizar_atendimento(destino(conv), tentativas=3)   # o atendimento novo pode levar alguns segundos para aparecer
+                ok = bool(mt.trazer_para_celeste())
+                falha_tecnica = False
+                break
+            except Exception as e:   # noqa: BLE001
+                motivo = f"{base}; falha ao trazer o atendimento para o setor da Celeste: {str(e)[:120]}"
+                falha_tecnica = "protegido" not in str(e)
+                if not falha_tecnica or tentativa == 2:
+                    break
+                time.sleep(3.0 * (tentativa + 1))
     if not ok:
-        ref.set({"pendente_resposta": False, "mktzap_bloqueio": motivo, "mktzap_bloqueio_em": datetime.now(timezone.utc)}, merge=True)
+        campos = {"pendente_resposta": False, "mktzap_bloqueio": motivo, "mktzap_bloqueio_em": datetime.now(timezone.utc),
+                  "mktzap_retentar": falha_tecnica}
+        if falha_tecnica:
+            campos["mktzap_retentativas"] = firestore.Increment(1)
+        ref.set(campos, merge=True)
         log.warning("conversa %s sem resposta: %s", conv.get("id"), motivo)
         return {"ok": True, "ignorado": f"MarketZap: {motivo}"}
+    if conv.get("mktzap_retentar"):
+        ref.set({"mktzap_retentar": False}, merge=True)
     if hasattr(mt, "assumir_responsavel"):
         try:   # 09/12/2026 (clínica): a Celeste aparece como Responsável do atendimento dela no MarketZap
             mt.assumir_responsavel()
