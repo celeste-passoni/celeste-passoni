@@ -48,7 +48,7 @@ def e_ensaio(telefone: str) -> bool:
 
 def finais() -> set[int]:
     """Os mesmos finais de celular da Celeste nos Leads Perdidos (`leads_perdidos.escopo_finais`); vazio = todos."""
-    return {int(x) for x in (config.parametros()["leads_perdidos"].get("escopo_finais") or [])}
+    return set(config.escopo_finais())   # 16/12/2026: com data de início (`escopo_finais_agenda`): 0 a 9 desde 17/12/2026
 
 
 def candidato(telefone: str, numeros_teste: Optional[set[str]] = None) -> bool:

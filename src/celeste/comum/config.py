@@ -71,6 +71,21 @@ def parametros() -> dict[str, Any]:
         return yaml.safe_load(f)
 
 
+def escopo_finais(p: dict | None = None, hoje=None) -> list[int]:
+    """Finais de celular da Celeste HOJE (`leads_perdidos`): `escopo_finais`, ou a lista de `escopo_finais_agenda` cuja data
+    (AAAA-MM-DD, dia local) já chegou, a mais recente. 16/12/2026 (clínica): 0 a 9 a partir de 17/12/2026, sem depender de
+    alguém publicar na virada do dia. Lista vazia = todos os finais."""
+    from datetime import date, datetime
+    from zoneinfo import ZoneInfo
+    p = p if p is not None else parametros()["leads_perdidos"]
+    hoje = hoje or datetime.now(ZoneInfo(FUSO)).date()
+    finais = p.get("escopo_finais") or []
+    for dia in sorted(str(k) for k in (p.get("escopo_finais_agenda") or {})):
+        if date.fromisoformat(dia) <= hoje:
+            finais = {str(k): v for k, v in p["escopo_finais_agenda"].items()}[dia] or []
+    return [int(x) for x in finais]
+
+
 def profissional(id_: str) -> dict[str, Any]:
     """Dados de um profissional ofertado ('dra_luciana' | 'dr_lucas')."""
     for c in parametros()["consultas"]:

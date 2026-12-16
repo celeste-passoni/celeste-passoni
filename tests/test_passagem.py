@@ -23,8 +23,14 @@ def test_base_vem_da_segmentacao_so_com_os_finais_da_celeste():
     sql = base_leads.sql_base_segmentacao(p)
     assert "vw_leads_perdidos_segmentacao" in sql and "responsavel = 'Celeste'" in sql
     assert "mktzap_history_id" in sql and "mktzap_protocolo" in sql
-    assert base_leads.no_escopo("5511999990003", p) and base_leads.no_escopo("5511999990004", p) and not base_leads.no_escopo("5511999990005", p)
-    assert base_leads.no_escopo("5511999990009", dict(p, escopo_finais=[]))   # sem escopo = todos
+    antes = dict(p, escopo_finais_agenda={})   # até 16/12/2026: finais 0 a 4
+    assert base_leads.no_escopo("5511999990003", antes) and base_leads.no_escopo("5511999990004", antes) and not base_leads.no_escopo("5511999990005", antes)
+    assert base_leads.no_escopo("5511999990009", dict(p, escopo_finais=[], escopo_finais_agenda={}))   # sem escopo = todos
+    assert config.escopo_finais(dict(p, escopo_finais_agenda={})) == [0, 1, 2, 3, 4]
+    # 16/12/2026 (clínica): 0 a 9 a partir de 17/12/2026; até 16/12 continuam 0 a 4
+    from datetime import date
+    assert config.escopo_finais(p, date(2026, 12, 16)) == [0, 1, 2, 3, 4]
+    assert config.escopo_finais(p, date(2026, 12, 17)) == list(range(10)) and config.escopo_finais(p, date(2027, 1, 11)) == list(range(10))
     assert not base_leads.no_escopo(None, p)
 
 

@@ -5,7 +5,8 @@
 --   * Celular de final 0, 1, 2, 3 ou 4 → Celeste (14/12/2026, clínica: entrou o final 4; de 04/12 a 13/12 eram 0 a 3). 07/12/2026 (clínica): a rotina roda às 11h e às 20h, todos os dias, e cada lead
 --     entra na primeira rodada depois de completar 24 h, sem olhar o final. `hora_envio` só vale para o ESTOQUE no primeiro dia
 --     (metade às 11h, finais 0 e 1; metade às 20h, finais 2 e 3).
---   * Celular de final 5 a 9 → atendente de resgate (sem horário fixo).
+--   * Celular de final 5 a 9 → atendente de resgate (sem horário fixo) ATÉ 16/12/2026. 16/12/2026 (clínica): a partir de 17/12/2026
+--     a Celeste fica com todos os finais (0 a 9). A coluna `desde` da regra liga os finais 5 a 9 sozinha na virada do dia.
 -- Mesmos filtros da frente 'Perdidos' do funil de resgate: agendou = não, participou_acao_lead_perdidos = não, status do
 -- sistema web diferente de 'Não quer', 1 linha por celular. Ficam fora também: quem pediu para sair à Celeste (opt-out),
 -- números de teste e celular sem DDD + número.
@@ -16,12 +17,18 @@
 -- Gerada pelo espelho (celeste.jobs.espelho): view + tabela `leads_perdidos_segmentacao` (cópia física, para o Power BI).
 WITH
 regra AS (
-  SELECT * FROM UNNEST([
-    STRUCT(0 AS final_celular, 'Celeste' AS responsavel, 11 AS hora_envio, 'Celeste (finais 0 a 4)' AS grupo),
-    STRUCT(1, 'Celeste', 11, 'Celeste (finais 0 a 4)'),
-    STRUCT(2, 'Celeste', 20, 'Celeste (finais 0 a 4)'),
-    STRUCT(3, 'Celeste', 20, 'Celeste (finais 0 a 4)'),
-    STRUCT(4, 'Celeste', 11, 'Celeste (finais 0 a 4)')])
+  SELECT final_celular, responsavel, hora_envio, grupo FROM UNNEST([
+    STRUCT(0 AS final_celular, 'Celeste' AS responsavel, 11 AS hora_envio, 'Celeste (finais 0 a 4)' AS grupo, DATE '2026-12-04' AS desde),
+    STRUCT(1, 'Celeste', 11, 'Celeste (finais 0 a 4)', DATE '2026-12-04'),
+    STRUCT(2, 'Celeste', 20, 'Celeste (finais 0 a 4)', DATE '2026-12-04'),
+    STRUCT(3, 'Celeste', 20, 'Celeste (finais 0 a 4)', DATE '2026-12-04'),
+    STRUCT(4, 'Celeste', 11, 'Celeste (finais 0 a 4)', DATE '2026-12-14'),
+    STRUCT(5, 'Celeste', 11, 'Celeste (finais 5 a 9)', DATE '2026-12-17'),
+    STRUCT(6, 'Celeste', 11, 'Celeste (finais 5 a 9)', DATE '2026-12-17'),
+    STRUCT(7, 'Celeste', 11, 'Celeste (finais 5 a 9)', DATE '2026-12-17'),
+    STRUCT(8, 'Celeste', 11, 'Celeste (finais 5 a 9)', DATE '2026-12-17'),
+    STRUCT(9, 'Celeste', 11, 'Celeste (finais 5 a 9)', DATE '2026-12-17')])
+  WHERE desde <= CURRENT_DATE('America/Sao_Paulo')
 ),
 atendimento AS (   -- protocolo do atendimento no MarketZap (o id do lead é o id do atendimento): a Celeste localiza e move por ele
   SELECT id, ANY_VALUE(CAST(protocol AS STRING) HAVING MAX updated_at) AS protocolo

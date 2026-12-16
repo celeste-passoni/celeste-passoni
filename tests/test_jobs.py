@@ -431,7 +431,10 @@ def test_publicar_segmentacao_perdidos_cria_view_e_tabela_com_a_regra_de_24h():
     assert "INTERVAL 24 HOUR" in view and "dentro_2_dias_uteis" in view   # regra nova no filtro; a antiga só para comparar
     for final, hora in ((0, 11), (1, 11), (2, 20), (3, 20), (4, 11)):
         assert f"STRUCT({final}, 'Celeste', {hora}," in view or f"STRUCT({final} AS final_celular, 'Celeste' AS responsavel, {hora} AS hora_envio," in view
-    assert "COALESCE(r.responsavel, 'Atendente')" in view and "STRUCT(5," not in view
+    assert "COALESCE(r.responsavel, 'Atendente')" in view
+    for final in (5, 6, 7, 8, 9):   # 16/12/2026 (clínica): finais 5 a 9 são da Celeste a partir de 17/12/2026 (a view liga pela data)
+        assert f"STRUCT({final}, 'Celeste', 11, 'Celeste (finais 5 a 9)', DATE '2026-12-17')" in view
+    assert "WHERE desde <= CURRENT_DATE('America/Sao_Paulo')" in view
     assert "numeros_teste" in view and "opt_out" in view and "'Não quer'" in view
     # só leitura da base da clínica: nada de escrita na gold
     assert "gold.leads`" in view and not any(p in view.upper() for p in ("UPDATE ", "DELETE ", "INSERT ", "MERGE "))

@@ -119,7 +119,7 @@ WHERE responsavel = 'Celeste'
 
 def no_escopo(celular: str | None, p: dict) -> bool:
     """O celular é da Celeste? `leads_perdidos.escopo_finais` (ex.: [0, 1, 2, 3]); vazio ou ausente = todos."""
-    finais = p.get("escopo_finais")
+    finais = config.escopo_finais(p)   # 16/12/2026: com data de início (`escopo_finais_agenda`): 0 a 9 desde 17/12/2026
     if not finais:
         return True
     d = re.sub(r"\D", "", celular or "")

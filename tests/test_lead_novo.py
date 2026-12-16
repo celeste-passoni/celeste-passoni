@@ -12,6 +12,13 @@ from test_mktzap import DB, NUM_OFICIAL, _ev
 AGORA = datetime(2026, 12, 15, 3, 0, tzinfo=timezone.utc)
 
 
+@pytest.fixture(autouse=True)
+def _finais_0_a_4(monkeypatch):
+    """Os testes daqui usam os finais 0 a 4 (regra até 16/12/2026). Desde 17/12/2026 a Celeste tem 0 a 9 (`escopo_finais_agenda`),
+    conferido em test_passagem; aqui a lista fica fixa para o resultado não depender do dia em que o teste roda."""
+    monkeypatch.setattr(lead_novo, "finais", lambda: {0, 1, 2, 3, 4})
+
+
 @pytest.fixture
 def ligado(monkeypatch):
     c = dict(config.parametros()["mktzap"]["novos_leads"], ativo=True, somente_numeros=[])
