@@ -292,7 +292,7 @@ def responder(p: Pedido):
     # a geração sozinha leva 5–30 s, então na prática a espera extra só existe quando o modelo respondeu muito rápido)
     if SIMULAR_DELAY:
         time.sleep(max(0.0, motor.delay_humano(fora_horario=not _horario_comercial()) - (time.time() - inicio)))
-    if ref.get().to_dict().get("debounce_versao") != p.versao and not ctx.encerrar:
+    if ref.get().to_dict().get("debounce_versao") != p.versao and not ctx.encerrar and not _so_eu_respondo(ref, ultimo_wamid, p.versao):
         log.info("mensagem nova chegou durante a geração; resposta descartada (conversa %s)", p.conversa_id)
         return {"ok": True, "ignorado": "regerar"}   # mídia só é marcada como enviada depois do envio real (_atualizar_conversa)
     # 04/12/2026: se esta resposta já ENCERROU a conversa (encaminhou à recepção ou registrou opt-out), ela sai mesmo com mensagem nova:
@@ -449,6 +449,29 @@ def _reivindicar_resposta(ref, ultimo_wamid: str | None, versao: str, validade_s
         return _tx(db.transaction())
     except Exception as e:   # noqa: BLE001  — na dúvida, responde (melhor duplicar que deixar o lead sem resposta)
         log.warning("reivindicação da resposta falhou (conversa %s): %s", ref.id, e)
+        return True
+
+
+def _so_eu_respondo(ref, ultimo_wamid: str | None, versao: str) -> bool:
+    """16/12/2026 (caso final 1500): lead novo mandou duas mensagens seguidas. A tarefa do /novo-lead leu as duas e marcou a última
+    como "respondendo"; a tarefa da 2ª mensagem chegou, viu a marca e desistiu; a 1ª, ao terminar, viu a versão trocada e descartou
+    a resposta "para a outra responder". Ninguém respondeu. A versão trocada só justifica o descarte se existe mensagem do lead que
+    esta resposta NÃO leu: se a última mensagem dele ainda é a que esta tarefa marcou, a outra tarefa desistiu (ou vai desistir) e
+    esta resposta é a única. Na dúvida (erro), não descarta: melhor responder que deixar o lead sem resposta."""
+    if not ultimo_wamid:
+        return False
+    try:
+        marca = (ref.get().to_dict() or {}).get("respondendo") or {}
+        if marca.get("wamid") != ultimo_wamid or marca.get("versao") != versao:
+            return False
+        ultima = None
+        for doc in ref.collection("mensagens").order_by("recebido_em").stream():
+            m = doc.to_dict() or {}
+            if m.get("direcao") == "lead" and not (m.get("tipo") == "reaction" and not (m.get("texto") or "").strip()):
+                ultima = doc.id
+        return ultima == ultimo_wamid
+    except Exception as e:   # noqa: BLE001
+        log.warning("conferência da resposta única falhou (conversa %s): %s", ref.id, e)
         return True
 
 

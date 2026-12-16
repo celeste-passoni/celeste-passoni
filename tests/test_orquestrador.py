@@ -1899,3 +1899,25 @@ def test_tisaude_criar_paciente_aceita_endereco_vazio():
     r = ts.criar_paciente({"nome": "Maria Souza", "cpf": "", "nascimento": "", "sexo": "Feminino", "celular": "11999990000", "email": "a@b",
                            "indicado": "DRA. LUCIANA PASSONI", "cep": "", "n": ""})
     assert r["id"] == 7002 and enviados["cep"] == "" and enviados["endereco"] == "" and enviados["uf"] == ""
+
+
+
+def test_versao_trocada_sem_mensagem_nova_nao_descarta_a_resposta():
+    """16/12/2026 (caso final 1500): duas mensagens seguidas do lead novo; a outra tarefa desistiu por causa da marca, então esta
+    resposta é a única e não pode ser descartada. Com mensagem que ela não leu, descarta (a tarefa nova responde)."""
+    from unittest.mock import MagicMock
+    from celeste.orquestrador import app as orq
+
+    def ref_com(marca, mensagens):
+        ref = MagicMock(); ref.get.return_value.to_dict.return_value = {"respondendo": marca}
+        docs = []
+        for i, m in mensagens:
+            d = MagicMock(); d.id = i; d.to_dict.return_value = m; docs.append(d)
+        ref.collection.return_value.order_by.return_value.stream.return_value = docs
+        return ref
+    lead = {"direcao": "lead", "tipo": "text", "texto": "oi"}
+    marca = {"wamid": "w2", "versao": "v1"}
+    assert orq._so_eu_respondo(ref_com(marca, [("w1", lead), ("w2", lead)]), "w2", "v1") is True
+    assert orq._so_eu_respondo(ref_com(marca, [("w1", lead), ("w2", lead), ("w3", lead)]), "w2", "v1") is False   # chegou outra: descarta
+    assert orq._so_eu_respondo(ref_com({"wamid": "w2", "versao": "v2"}, [("w2", lead)]), "w2", "v1") is False     # a marca é de outra tarefa
+    assert orq._so_eu_respondo(ref_com(marca, [("w2", lead)]), None, "v1") is False
