@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Fechamento diário da Celeste (17/12/2026, pedido da Tecnologia).
 
-Às 8h: fechamento do dia anterior. Às 21h: parcial do dia. Vai, pelo número antigo, para `relatorio_agendamentos.destinatarios`
+Às 7h50: fechamento do dia anterior. Às 20h50: parcial do dia (formato fixado pelo usuário em 17/12, com "----"). Vai, pelo número antigo, para `relatorio_agendamentos.destinatarios`
 (texto livre: só chega com a janela de 24 h aberta, como o relatório de horário).
 
   • Agendamentos da Celeste: mesma conta do relatório de horário (`relatorio_agendamentos.calcular`: base do Power BI + TI Saúde ao vivo,
@@ -102,22 +102,21 @@ def montar(dia: date, fechamento: bool, agora: datetime, celeste: list[dict], me
     cab = (f"Fechamento dia anterior ({dia.strftime('%d/%m/%Y')}):" if fechamento
            else f"Parcial do dia ({dia.strftime('%d/%m/%Y')}, até {agora.astimezone(FUSO).strftime('%Hh%M')}):")
     enc = sum(motivos.values())
-    mot = "; ".join(f"{MOTIVOS.get(k, k.replace('_', ' ').capitalize())} ({v})" for k, v in motivos.most_common()) or "—"
+
     m_novos = Counter(medico(c, meds) for c in n_hoje)
     return "\n".join([
         cab,
         f"Total de Agendamentos Celeste: {len(hoje)}",
         f"Sendo, {len(n_hoje)} de Leads Novos e {len(hoje) - len(n_hoje)} Leads +24h",
         medicos(hoje),
-        "", "",
-        f"Leads Novos: {novos}",
+        "----",
+        f"Leads Novos Recebidos: {novos}",
         f"Responderam (continuaram a conversa após primeira mensagem): {resp}",
         f"Agendamentos: {len(n_hoje)} (Dra. Luciana {m_novos.get('Luciana', 0)} | Dr. Lucas {m_novos.get('Lucas', 0)})",
         f"Cohort: {_pct(len(n_hoje), novos)} ({len(n_hoje)} agendados / {novos} novos leads)",
-        "",
+        "----",
         f"Encaminhados a recepção: {enc}",
-        f"Motivos de encaminhamento: {mot}",
-        "",
+        "----",
         f"Acumulado {ra.MESES[dia.month - 1].capitalize()} Celeste: {len(mes)}",
         f"Sendo, {len(n_mes)} de Leads Novos e {len(mes) - len(n_mes)} Leads +24h",
         medicos(mes)])

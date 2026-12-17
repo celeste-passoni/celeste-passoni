@@ -768,10 +768,10 @@ def test_fechamento_celeste_mensagem():
            {"id": 3, "dia": d, "lead_novo": False, "proc": None}, {"id": 4, "dia": d, "lead_novo": False, "proc": 264},
            {"id": 5, "dia": date(2026, 12, 2), "lead_novo": False, "proc": 5}, {"id": 6, "dia": date(2026, 11, 30), "lead_novo": True, "proc": 5}]
     txt = fc.montar(d, True, datetime(2026, 12, 17, 11, 0, tzinfo=timezone.utc), cel, {3: "Luciana"}, 24, 17, Counter())
-    assert txt.splitlines()[:4] == ["Fechamento dia anterior (16/12/2026):", "Total de Agendamentos Celeste: 4",
-                                    "Sendo, 2 de Leads Novos e 2 Leads +24h", "Dra. Luciana: 2 | Dr. Lucas: 2"]
+    assert txt.splitlines()[:6] == ["Fechamento dia anterior (16/12/2026):", "Total de Agendamentos Celeste: 4",
+                                    "Sendo, 2 de Leads Novos e 2 Leads +24h", "Dra. Luciana: 2 | Dr. Lucas: 2", "----", "Leads Novos Recebidos: 24"]
     assert "Agendamentos: 2 (Dra. Luciana 1 | Dr. Lucas 1)" in txt and "Cohort: 8,3% (2 agendados / 24 novos leads)" in txt
-    assert "Encaminhados a recepção: 0" in txt and "Motivos de encaminhamento: —" in txt
+    assert "Encaminhados a recepção: 0" in txt and "Motivos" not in txt
     assert txt.splitlines()[-3:] == ["Acumulado Dezembro Celeste: 5", "Sendo, 2 de Leads Novos e 3 Leads +24h", "Dra. Luciana: 3 | Dr. Lucas: 2"]
     txt = fc.montar(d, False, datetime(2026, 12, 17, 0, 0, tzinfo=timezone.utc), cel, {3: "Luciana"}, 0, 0, Counter({"pediu_pessoa": 2}))
-    assert txt.startswith("Parcial do dia (16/12/2026, até 21h00):") and "Pediu para falar com uma pessoa (2)" in txt and "Cohort: —" in txt
+    assert txt.startswith("Parcial do dia (16/12/2026, até 21h00):") and txt.count("----") == 3 and "Encaminhados a recepção: 2" in txt and "Cohort: —" in txt
