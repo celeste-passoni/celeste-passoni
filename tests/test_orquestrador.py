@@ -661,7 +661,7 @@ def test_prompt_v2_exemplos_e_regras():
 def test_video_e_adiado_para_depois_dos_baloes():
     from celeste.orquestrador import app as oapp
     import inspect
-    src = inspect.getsource(oapp.responder)
+    src = inspect.getsource(oapp._responder)
     # 15/10/2026: 1º balão → mídia → resto do texto; no máximo 3 envios contando a mídia
     assert "videos_pendentes" in src and src.index("_balao(baloes[0], False)") < src.index("\n    _midia()\n") < src.index("for texto in baloes[1:]")
     assert "max_texto = max(1, 3 - n_midia)" in src
@@ -1065,7 +1065,7 @@ def test_limitar_emojis_deixa_so_um_por_resposta():
 def test_abertura_extrai_texto_do_turno_em_string_ou_blocos():
     from celeste.orquestrador import app as oapp
     import inspect
-    src = inspect.getsource(oapp.responder)
+    src = inspect.getsource(oapp._responder)
     assert "isinstance(conteudo, str)" in src   # 15/10: o histórico compacta turnos só-texto em string; a extração precisa aceitar os dois
 
 
@@ -1922,3 +1922,30 @@ def test_versao_trocada_sem_mensagem_nova_nao_descarta_a_resposta():
     assert orq._so_eu_respondo(ref_com(marca, [("w1", lead), ("w2", lead), ("w3", lead)]), "w2", "v1") is False   # chegou outra: descarta
     assert orq._so_eu_respondo(ref_com({"wamid": "w2", "versao": "v2"}, [("w2", lead)]), "w2", "v1") is False     # a marca é de outra tarefa
     assert orq._so_eu_respondo(ref_com(marca, [("w2", lead)]), None, "v1") is False
+
+
+def test_alerta_de_falha_da_celeste(monkeypatch):
+    """17/12/2026: sem crédito na Anthropic a Celeste parou das 10h00 às 10h05 e ninguém soube. Falha ao responder = aviso no celular,
+    1 por tipo a cada 30 min; janela de 24 h fechada não avisa."""
+    from celeste.orquestrador import app as oapp
+    assert "console.anthropic.com" in oapp.motivo_da_falha(Exception("400 Your credit balance is too low to access the Anthropic API"))
+    enviados = []
+    class MT:
+        def enviar_texto(self, n, t): enviados.append((n, t))
+    class Doc:
+        def __init__(self, d): self.d = d
+        def get(self): return self
+        def to_dict(self): return self.d
+        def set(self, campos, merge=False):
+            for k, v in campos.items():
+                self.d.setdefault(k, {}).update(v) if isinstance(v, dict) else self.d.__setitem__(k, v)
+    docs = {"alertas_falha": Doc({}), "c1": Doc({"contato": "5511988035681"})}
+    class Col:
+        def document(self, i): return docs[i]
+    monkeypatch.setattr(oapp, "db", type("DB", (), {"collection": lambda self, n: Col()})())
+    monkeypatch.setattr(oapp.meta, "Meta", MT)
+    oapp._alertar_falha("c1", Exception("credit balance is too low"))
+    oapp._alertar_falha("c1", Exception("credit balance is too low"))          # mesmo tipo em menos de 30 min: não repete
+    oapp._alertar_falha("c1", Exception("HTTP 403 finalização da janela de conversa livre da Meta"))   # esperado: não avisa
+    assert len(enviados) == len(oapp.config.parametros()["relatorio_agendamentos"]["destinatarios"])
+    assert "final 5681" in enviados[0][1] and "sem crédito" in enviados[0][1]

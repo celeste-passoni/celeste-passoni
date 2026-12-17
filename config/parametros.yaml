@@ -730,6 +730,10 @@ lembretes:
 
 # Templates das rotinas de consulta (aprovados na Meta como UTILITY; conferido em 15/10/2026). Só para consultas agendadas pela Celeste.
 # Rotinas C48/C24/CHOJ: job celeste-rotinas-consulta (src/celeste/jobs/rotinas_consulta.py), aprovado pela clínica em 26/10/2026.
+alerta_falha:                          # 17/12/2026 (Tecnologia): aviso no celular (destinatarios do relatorio_agendamentos) quando a Celeste falha ao responder um lead
+  ativo: true
+  intervalo_minutos: 30               # no máximo 1 aviso por tipo de falha nesse intervalo
+
 relatorio_agendamentos:                # 11/12/2026 (Tecnologia): consultas marcadas no dia e no mês por "marcado por", de hora em hora (10h às 00h), pelo número antigo
   ativo: true
   destinatarios: ["5511999405671"]     # texto livre: só chega com a janela de 24 h aberta (o destinatário escreve para o número antigo)

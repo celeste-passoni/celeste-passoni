@@ -154,8 +154,62 @@ def _decidir_lead_novo(p: PedidoLeadNovo, tref, tri: dict) -> dict:
     return {"ok": True, "lead_novo": True, "conversa_id": ref.id, "resposta": responder(Pedido(conversa_id=ref.id, versao=versao))}
 
 
+# ---------------------------------------------------------------------------------------------------------------- alerta de falha
+_JANELA_FECHADA = ("janela de conversa livre", "re-engagement", "131047")   # janela de 24 h fechada: esperado, não é falha da Celeste
+
+
+def motivo_da_falha(e: Exception) -> str:
+    t = str(e)
+    if "credit balance is too low" in t:
+        return "sem crédito na API da Anthropic. Recarregar em console.anthropic.com/settings/billing"
+    if "overloaded" in t.lower() or "529" in t:
+        return "API da Anthropic sobrecarregada (instabilidade passageira)"
+    return f"{type(e).__name__}: {t[:160]}"
+
+
+def _alertar_falha(conversa_id: str, e: Exception) -> None:
+    """17/12/2026 (Tecnologia): das 10h00 às 10h05 a Celeste ficou sem crédito na Anthropic e ninguém soube (caso Janaina). Toda falha
+    ao responder um lead manda um aviso ao celular de `relatorio_agendamentos.destinatarios` (número antigo, texto livre), no máximo
+    1 por tipo de falha a cada `alerta_falha.intervalo_minutos`. Janela de 24 h fechada não é falha."""
+    try:
+        if any(x in str(e) for x in _JANELA_FECHADA):
+            return
+        cfg = config.parametros().get("alerta_falha") or {}
+        if not cfg.get("ativo", True):
+            return
+        motivo = motivo_da_falha(e)
+        chave = motivo[:40].replace("/", "_").replace(".", "_")
+        aref = db.collection("config").document("alertas_falha")
+        ult = ((aref.get().to_dict() or {}).get("ultimos") or {}).get(chave)
+        agora = datetime.now(timezone.utc)
+        if ult and (agora - ult).total_seconds() < 60 * float(cfg.get("intervalo_minutos", 30)):
+            return
+        aref.set({"ultimos": {chave: agora}}, merge=True)
+        contato = str((db.collection("conversas").document(conversa_id).get().to_dict() or {}).get("contato") or "")
+        texto = (f"⚠️ A Celeste não conseguiu responder um lead (final {contato[-4:] or '?'}) às "
+                 f"{agora.astimezone(ZoneInfo('America/Sao_Paulo')).strftime('%Hh%M')}.\nMotivo: {motivo}")
+        mt = meta.Meta()
+        for numero in (config.parametros().get("relatorio_agendamentos") or {}).get("destinatarios") or []:
+            try:
+                mt.enviar_texto(str(numero), texto)
+            except Exception as e2:   # noqa: BLE001 — janela do número antigo fechada
+                log.warning("alerta de falha não entregue ao final %s: %s", str(numero)[-4:], str(e2)[:200])
+    except Exception as e3:   # noqa: BLE001 — o alerta nunca derruba nada
+        log.warning("alerta de falha não montado: %s", e3)
+
+
 @app.post("/responder")
 def responder(p: Pedido):
+    try:
+        return _responder(p)
+    except HTTPException:
+        raise
+    except Exception as e:
+        _alertar_falha(p.conversa_id, e)
+        raise
+
+
+def _responder(p: Pedido):
     ref = db.collection("conversas").document(p.conversa_id)
     conv = ref.get().to_dict()
     if not conv:

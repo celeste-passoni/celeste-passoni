@@ -86,5 +86,5 @@ def test_aviso_recebimento(monkeypatch):
 def test_normalizacao_conversa_teste_no_codigo():
     import inspect
     from celeste.orquestrador import app as orq
-    src = inspect.getsource(orq.responder)
+    src = inspect.getsource(orq._responder)
     assert 'norm["frente"] = "leads_perdidos"' in src and 'norm["status"] = "Em conversa"' in src
