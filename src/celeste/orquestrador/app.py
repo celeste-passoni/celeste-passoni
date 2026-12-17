@@ -38,6 +38,7 @@ SIMULAR_DELAY = os.environ.get("SIMULAR_DELAY", "1") == "1"   # desligar em test
 # a mídia com "finalização da janela de conversa livre da Meta" (o texto, segundos depois, passa). Nova tentativa após estas esperas (s).
 ESPERAS_JANELA_MKTZAP = (5, 10, 20)
 MAX_ARQUIVOS_SEGUIDOS = 2   # clínica, 06/11/2026: no máximo 2 vídeos/imagens numa mesma resposta
+MAX_ARQUIVOS_REFERENCIAS = 4   # 17/12/2026 (clínica): pediu fotos/referências = até 3 antes e depois + vídeo da Dra. Antonella Tosti
 FUSO = ZoneInfo(config.FUSO)
 FRENTES_IA = {f for f, cfg in config.parametros()["frentes"].items() if cfg.get("ativa")}   # hoje: leads_perdidos
 
@@ -314,10 +315,11 @@ def responder(p: Pedido):
     if any(silencio.MARCA_SEM_RESPOSTA.match(b) for b in baloes):   # 13/11/2026: o modelo decidiu não responder (despedida, reação)
         baloes = [b for b in baloes if not silencio.MARCA_SEM_RESPOSTA.match(b)]
         log.info("modelo escolheu não responder (conversa %s); balões restantes: %d", p.conversa_id, len(baloes))
-    if len(videos_pendentes) + len(imagens_pendentes) > MAX_ARQUIVOS_SEGUIDOS:
-        log.warning("mais de %d arquivos numa resposta (vídeos=%s imagens=%s); descartando o excedente", MAX_ARQUIVOS_SEGUIDOS, videos_pendentes, imagens_pendentes)
-        del videos_pendentes[MAX_ARQUIVOS_SEGUIDOS:]
-        del imagens_pendentes[max(0, MAX_ARQUIVOS_SEGUIDOS - len(videos_pendentes)):]
+    limite_arquivos = MAX_ARQUIVOS_REFERENCIAS if "antonella_tosti" in videos_pendentes else MAX_ARQUIVOS_SEGUIDOS
+    if len(videos_pendentes) + len(imagens_pendentes) > limite_arquivos:
+        log.warning("mais de %d arquivos numa resposta (vídeos=%s imagens=%s); descartando o excedente", limite_arquivos, videos_pendentes, imagens_pendentes)
+        del videos_pendentes[limite_arquivos:]
+        del imagens_pendentes[max(0, limite_arquivos - len(videos_pendentes)):]
     n_midia = len(videos_pendentes) + len(imagens_pendentes)
     max_texto = max(1, 3 - n_midia)
     if len(baloes) > max_texto:
