@@ -34,11 +34,11 @@ def test_base_vem_da_segmentacao_so_com_os_finais_da_celeste():
     assert not base_leads.no_escopo(None, p)
 
 
-def test_rodadas_das_11h_e_das_19h30_todos_os_dias():
+def test_rodadas_das_10h_e_das_19h30_todos_os_dias():
     d = config.parametros()["disparos"]
-    assert d["canal"] == "mktzap" and d["rodadas"] == [11, "19:30"]   # 10/12/2026 (clínica): noite às 19h30 (era 20h)
-    assert disparos.rodada_atual(datetime(2026, 12, 8, 11, 0, tzinfo=SP), d) == 11
-    assert disparos.rodada_atual(datetime(2026, 12, 8, 12, 50, tzinfo=SP), d) == 11
+    assert d["canal"] == "mktzap" and d["rodadas"] == [10, "19:30"]   # 17/12/2026: manhã às 10h (era 11h). 10/12/2026: noite às 19h30 (era 20h)
+    assert disparos.rodada_atual(datetime(2026, 12, 8, 10, 0, tzinfo=SP), d) == 10
+    assert disparos.rodada_atual(datetime(2026, 12, 8, 12, 50, tzinfo=SP), d) == 10
     assert disparos.rodada_atual(datetime(2026, 12, 8, 16, 0, tzinfo=SP), d) is None   # 16/12/2026: manhã até as 16h
     assert disparos.rodada_atual(datetime(2026, 12, 8, 19, 20, tzinfo=SP), d) is None   # o Scheduler chama às 19h00–19h20: recusado
     assert disparos.rodada_atual(datetime(2026, 12, 8, 19, 30, tzinfo=SP), d) == 19
@@ -465,7 +465,8 @@ def test_divisao_do_estoque_na_rodada_pula_os_outros_finais(monkeypatch):
     monkeypatch.setattr(disparos.canal, "para_envio", lambda nome, conv=None: cz)
     monkeypatch.setattr(disparos.time, "sleep", lambda s: None)
     monkeypatch.setitem(config.parametros()["mktzap"], "somente_numeros", [])
-    d = dict(config.parametros()["disparos"], limite_diario=100, limite_por_execucao=50, passagem={"ativa": False})
+    d = dict(config.parametros()["disparos"], limite_diario=100, limite_por_execucao=50, passagem={"ativa": False},
+             rodadas=[11, 20], rodada_duracao_horas=2, rodada_duracao_por_inicio={})   # como era em 08/12/2026
     r = disparos._rodar_travado(db, d, {"dry_run": False, "enviados": 0, "candidatos": 0, "pulados": 0, "erros": 0, "detalhe": []}, agora, False, None)
     assert r["finais_da_rodada"] == [0, 1] and r["fora_dos_finais_da_rodada"] == 1 and r["enviados"] == 1
     assert [t[0] for t in cz.templates_enviados] == ["5511999990001"]

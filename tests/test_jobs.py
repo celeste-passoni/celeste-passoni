@@ -168,7 +168,7 @@ def test_horario_de_disparo():
     assert not disparos.dentro_do_horario(datetime(2026, 12, 8, 19, 10, tzinfo=sp)) and disparos.dentro_do_horario(datetime(2026, 12, 8, 19, 30, tzinfo=sp))
     assert disparos.dentro_do_horario(datetime(2026, 12, 8, 11, 0, tzinfo=sp)) and disparos.dentro_do_horario(datetime(2026, 12, 8, 12, 59, tzinfo=sp))
     assert disparos.dentro_do_horario(datetime(2026, 12, 8, 21, 30, tzinfo=sp))
-    assert not disparos.dentro_do_horario(datetime(2026, 12, 8, 10, 0, tzinfo=sp)) and not disparos.dentro_do_horario(datetime(2026, 12, 8, 16, 0, tzinfo=sp))   # 16/12/2026: manhã até as 16h
+    assert not disparos.dentro_do_horario(datetime(2026, 12, 8, 9, 50, tzinfo=sp)) and not disparos.dentro_do_horario(datetime(2026, 12, 8, 16, 0, tzinfo=sp))   # 16/12/2026: manhã até as 16h
     assert not disparos.dentro_do_horario(datetime(2026, 12, 8, 22, 0, tzinfo=sp))
     assert disparos.dentro_do_horario(datetime(2026, 12, 12, 11, 30, tzinfo=sp)) and disparos.dentro_do_horario(datetime(2026, 12, 13, 20, 5, tzinfo=sp))   # sábado e domingo
     # sem rodadas, vale a faixa de horário de antes
@@ -740,11 +740,12 @@ def test_falhas_do_mktzap_pelo_texto_e_pausa_por_falhas_seguidas():
     assert disparos.decidir(_lead(**passou, falha_entrega=131049, falhas_seguidas=3), AGORA) is not None   # depois de 30 dias tenta de novo
 
 
-def test_rodada_da_manha_vai_ate_as_16h():
+def test_rodada_da_manha_vai_das_10h_as_16h():
     from datetime import datetime
     d = disparos.config.parametros()["disparos"]
     em = lambda h, m: datetime(2026, 12, 17, h, m, tzinfo=disparos.FUSO)
-    assert disparos.rodada_atual(em(15, 50), d) == 11 and disparos.rodada_atual(em(16, 0), d) is None
+    assert disparos.rodada_atual(em(9, 50), d) is None and disparos.rodada_atual(em(10, 0), d) == 10   # 17/12/2026: manhã a partir das 10h
+    assert disparos.rodada_atual(em(15, 50), d) == 10 and disparos.rodada_atual(em(16, 0), d) is None
     assert disparos.rodada_atual(em(21, 50), d) == 19 and disparos.rodada_atual(em(22, 0), d) is None
 
 def test_relatorio_remarcacao_no_mesmo_dia_conta_uma(monkeypatch):
