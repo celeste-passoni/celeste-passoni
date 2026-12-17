@@ -754,4 +754,4 @@ def test_relatorio_remarcacao_no_mesmo_dia_conta_uma(monkeypatch):
     d, d2 = date(2026, 12, 16), date(2026, 12, 15)
     linhas = [{"id": 78, "dia": d, "final8": "12345773"}, {"id": 77, "dia": d, "final8": "12345773"},
               {"id": 70, "dia": d2, "final8": "12345773"}, {"id": 80, "dia": d, "final8": ""}, {"id": 81, "dia": d, "final8": ""}]
-    assert [l["id"] for l in ra.sem_remarcacao_no_dia(linhas)] == [70, 77, 80, 81]
+    assert [l["id"] for l in ra.sem_remarcacao_no_dia(linhas)] == [70, 78, 80, 81]

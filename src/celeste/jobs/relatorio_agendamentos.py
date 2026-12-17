@@ -182,17 +182,17 @@ def origem_da_celeste(linhas: list[dict], chegada: dict[int, date], dia: date) -
 # ---------------------------------------------------------------------------------------------------------------- cálculo
 def sem_remarcacao_no_dia(linhas: list[dict]) -> list[dict]:
     """17/12/2026 (pedido do usuário): o mesmo paciente (mesmo celular) que desmarca e marca de novo no MESMO dia conta 1 consulta só,
-    a primeira (menor id). Caso de 16/12: lead novo marcou com a Dra. às 23h15 e 7 min depois trocou para o Dr. Lucas (id novo).
+    a ÚLTIMA (maior id), que é a que vale (médico certo). Caso de 16/12: lead novo marcou com a Dra. às 23h15 e 7 min depois trocou para o Dr. Lucas (id novo).
     Sem celular não dá para saber se é a mesma pessoa: conta normal."""
     vistos: set = set()
     out = []
-    for l in sorted(linhas, key=lambda x: int(x["id"])):
+    for l in sorted(linhas, key=lambda x: -int(x["id"])):
         k = (l["dia"], l.get("final8") or f"sem-celular-{l['id']}")
         if k in vistos:
             continue
         vistos.add(k)
         out.append(l)
-    return out
+    return sorted(out, key=lambda x: int(x["id"]))
 
 
 def calcular(dia: date, ts, bq, c: dict | None = None) -> dict:
