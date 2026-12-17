@@ -746,3 +746,12 @@ def test_rodada_da_manha_vai_ate_as_16h():
     em = lambda h, m: datetime(2026, 12, 17, h, m, tzinfo=disparos.FUSO)
     assert disparos.rodada_atual(em(15, 50), d) == 11 and disparos.rodada_atual(em(16, 0), d) is None
     assert disparos.rodada_atual(em(21, 50), d) == 19 and disparos.rodada_atual(em(22, 0), d) is None
+
+def test_relatorio_remarcacao_no_mesmo_dia_conta_uma(monkeypatch):
+    """17/12/2026: mesmo celular, mesmo dia, dois ids (desmarcou e marcou de novo) = 1 consulta. Dias diferentes ou sem celular = conta."""
+    from datetime import date
+    from celeste.jobs import relatorio_agendamentos as ra
+    d, d2 = date(2026, 12, 16), date(2026, 12, 15)
+    linhas = [{"id": 78, "dia": d, "final8": "12345773"}, {"id": 77, "dia": d, "final8": "12345773"},
+              {"id": 70, "dia": d2, "final8": "12345773"}, {"id": 80, "dia": d, "final8": ""}, {"id": 81, "dia": d, "final8": ""}]
+    assert [l["id"] for l in ra.sem_remarcacao_no_dia(linhas)] == [70, 77, 80, 81]
