@@ -21,7 +21,7 @@ from fastapi import FastAPI
 import os
 from datetime import datetime
 
-from celeste.jobs import base_leads, campanhas, disparos, espelho, lembretes, passagens, relatorio_agendamentos, retornos, rotinas_consulta
+from celeste.jobs import base_leads, campanhas, disparos, espelho, fechamento_celeste, lembretes, passagens, relatorio_agendamentos, retornos, rotinas_consulta
 
 logging.basicConfig(level=logging.INFO)
 app = FastAPI(title="Celeste · Jobs")
@@ -87,6 +87,12 @@ def job_rotinas_consulta(dry_run: bool = False):
 def job_relatorio_agendamentos(dry_run: bool = False):
     """Consultas marcadas no dia e no mês por 'marcado por', para os celulares de relatorio_agendamentos.destinatarios (11/12/2026)."""
     return relatorio_agendamentos.rodar(dry_run=dry_run)
+
+
+@app.post("/jobs/fechamento-celeste")
+def job_fechamento_celeste(dry_run: bool = False):
+    """Fechamento da Celeste: 8h = dia anterior, 21h = parcial do dia (17/12/2026)."""
+    return fechamento_celeste.rodar(dry_run=dry_run)
 
 
 @app.post("/jobs/aquecer-cache")

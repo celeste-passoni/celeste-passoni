@@ -247,14 +247,19 @@ def calcular(dia: date, ts, bq, c: dict | None = None) -> dict:
         if l["dia"] == dia:
             frentes_hoje[f] += 1
     da_celeste = [l for l in linhas if chave(l["marcadopor"]).startswith("celeste")]
+    chegada: dict[int, date] = {}
     try:
-        origem_hoje, origem_mes = origem_da_celeste(da_celeste, _chegada_dos_leads(bq, da_celeste, inicio), dia)
+        chegada = _chegada_dos_leads(bq, da_celeste, inicio)
+        origem_hoje, origem_mes = origem_da_celeste(da_celeste, chegada, dia)
     except Exception as e:   # noqa: BLE001  — sem a divisão o relatório sai como antes
         log.warning("relatório: divisão lead novo × resgate indisponível: %s", str(e)[:200])
         origem_hoje, origem_mes = {}, {}
+    proc_vivo = {int(a["id"]): a.get("idProcedimento") for a in ao_vivo}
+    celeste = [{"id": int(l["id"]), "dia": l["dia"], "lead_novo": chegada.get(int(l["id"])) == l["dia"], "proc": proc_vivo.get(int(l["id"]))}
+               for l in da_celeste]   # 17/12/2026: detalhe para o fechamento diário da Celeste (médico e origem)
     return {"dia": dia, "hoje": dict(hoje), "mes": dict(mes), "nomes": nomes, "colab_frentes": chave(colab_frentes),
             "frentes_hoje": dict(frentes_hoje), "frentes_mes": dict(frentes_mes), "fora_da_base": fora_da_base,
-            "origem_hoje": origem_hoje, "origem_mes": origem_mes}
+            "origem_hoje": origem_hoje, "origem_mes": origem_mes, "celeste": celeste}
 
 
 def _frentes_txt(frentes: dict[str, int], total: int) -> str:

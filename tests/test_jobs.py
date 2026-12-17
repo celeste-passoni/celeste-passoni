@@ -755,3 +755,23 @@ def test_relatorio_remarcacao_no_mesmo_dia_conta_uma(monkeypatch):
     linhas = [{"id": 78, "dia": d, "final8": "12345773"}, {"id": 77, "dia": d, "final8": "12345773"},
               {"id": 70, "dia": d2, "final8": "12345773"}, {"id": 80, "dia": d, "final8": ""}, {"id": 81, "dia": d, "final8": ""}]
     assert [l["id"] for l in ra.sem_remarcacao_no_dia(linhas)] == [70, 78, 80, 81]
+
+def test_fechamento_celeste_mensagem():
+    """17/12/2026: fechamento às 8h (dia anterior) e parcial às 21h, com lead novo × +24h, médico, cohort e acumulado no final."""
+    from collections import Counter
+    from datetime import date, datetime, timezone
+    from celeste.jobs import fechamento_celeste as fc
+    assert fc.dia_e_tipo(datetime(2026, 12, 17, 11, 0, tzinfo=timezone.utc)) == (date(2026, 12, 16), True)    # 8h em SP
+    assert fc.dia_e_tipo(datetime(2026, 12, 18, 0, 0, tzinfo=timezone.utc)) == (date(2026, 12, 17), False)    # 21h em SP
+    d = date(2026, 12, 16)
+    cel = [{"id": 1, "dia": d, "lead_novo": True, "proc": 5}, {"id": 2, "dia": d, "lead_novo": True, "proc": 264},
+           {"id": 3, "dia": d, "lead_novo": False, "proc": None}, {"id": 4, "dia": d, "lead_novo": False, "proc": 264},
+           {"id": 5, "dia": date(2026, 12, 2), "lead_novo": False, "proc": 5}, {"id": 6, "dia": date(2026, 11, 30), "lead_novo": True, "proc": 5}]
+    txt = fc.montar(d, True, datetime(2026, 12, 17, 11, 0, tzinfo=timezone.utc), cel, {3: "Luciana"}, 24, 17, Counter())
+    assert txt.splitlines()[:4] == ["Fechamento dia anterior (16/12/2026):", "Total de Agendamentos Celeste: 4",
+                                    "Sendo, 2 de Leads Novos e 2 Leads +24h", "Dra. Luciana: 2 | Dr. Lucas: 2"]
+    assert "Agendamentos: 2 (Dra. Luciana 1 | Dr. Lucas 1)" in txt and "Cohort: 8,3% (2 agendados / 24 novos leads)" in txt
+    assert "Encaminhados a recepção: 0" in txt and "Motivos de encaminhamento: —" in txt
+    assert txt.splitlines()[-3:] == ["Acumulado Dezembro Celeste: 5", "Sendo, 2 de Leads Novos e 3 Leads +24h", "Dra. Luciana: 3 | Dr. Lucas: 2"]
+    txt = fc.montar(d, False, datetime(2026, 12, 17, 0, 0, tzinfo=timezone.utc), cel, {3: "Luciana"}, 0, 0, Counter({"pediu_pessoa": 2}))
+    assert txt.startswith("Parcial do dia (16/12/2026, até 21h00):") and "Pediu para falar com uma pessoa (2)" in txt and "Cohort: —" in txt
