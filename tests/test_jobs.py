@@ -786,3 +786,31 @@ def test_resumo_agendamentos_pela_regra_do_bi():
     assert txt == "\n".join(["Agendamentos | 17 Dez", "Leads Novos: 54", "Total de Agendamentos: 16 (Marc. Fluxo: 29,6%)",
                              "Total de Agendamentos Celeste: 11 (Marc. Fluxo: 20,4%)", "Agendamentos Leads Novos Celeste: 4 (Cohort D0: 7,4%)",
                              "", "Marcação Fluxo:", "Hoje: 29,6%", "05du: 23,2%", "10du: 19,0%", "20du: 18,4%", "Mês atual: 20,1%"])
+
+
+def test_agenda_horarios_linhas_livres_e_agendados():
+    from datetime import date, datetime, timezone
+    from celeste.jobs import agenda_horarios as ah
+    dias = [date(2027, 1, 11), date(2027, 1, 12)]
+    livres = {("dra_luciana", "2027-01-11"): ["14:00:00"], ("dr_lucas", "2027-01-12"): ["16:00:00", "17:00:00"],
+              ("dr_lucas", "2026-12-22"): ["10:00:00"]}   # fora dos dias (recesso) -> ignorado
+    agend = {"dra_luciana": [
+        {"id": 1, "idPcte": 9, "data": "2027-01-11", "hora": "12:00:00", "idProcedimento": 5, "status": 3, "marcadopor": "Celeste Maria", "marcacao": "2026-12-10 10:00:00", "deletado": 0},
+        {"id": 2, "idPcte": 8, "data": "2027-01-11", "hora": "13:00:00", "idProcedimento": 7, "status": -2, "marcadopor": "X", "marcacao": None, "deletado": 0},
+        {"id": 3, "idPcte": 7, "data": "2027-01-11", "hora": "15:00:00", "idProcedimento": 5, "status": 0, "deletado": 1}],
+        "dr_lucas": []}
+    nomes = {5: "PC - CONSULTA DRA. LUCIANA", 7: "PC - RETORNO 3 MESES"}
+    linhas = ah.montar_linhas(livres, agend, nomes, {"dra_luciana": 1, "dr_lucas": 36}, dias, datetime(2026, 12, 18, tzinfo=timezone.utc))
+    assert len(linhas) == 5
+    ag = [l for l in linhas if l["situacao"] == "Agendado"]
+    assert {(l["id_agendamento"], l["tipo"], l["status_descricao"], l["ocupa_horario"]) for l in ag} == {(1, "Consulta", "Confirmado", True), (2, "Retorno", "Desmarcado", False)}
+    assert ag[0]["marcacao"] == "2026-12-10T10:00:00" and ag[0]["profissional"] == "Dra. Luciana"
+    lv = [l for l in linhas if l["situacao"] == "Livre"]
+    assert sorted((l["profissional"], l["hora"]) for l in lv) == [("Dr. Lucas", "16:00"), ("Dr. Lucas", "17:00"), ("Dra. Luciana", "14:00")]
+    assert all(l["status"] is None and not l["ocupa_horario"] for l in lv)
+
+
+def test_agenda_horarios_recesso_vem_do_parametros():
+    from datetime import date
+    from celeste.jobs import agenda_horarios as ah
+    assert ah.recesso() == (date(2026, 12, 19), date(2027, 1, 10))

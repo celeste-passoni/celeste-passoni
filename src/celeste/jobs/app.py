@@ -21,7 +21,7 @@ from fastapi import FastAPI
 import os
 from datetime import datetime
 
-from celeste.jobs import agendamentos_bi, base_leads, campanhas, disparos, espelho, fechamento_celeste, lembretes, passagens, relatorio_agendamentos, retornos, rotinas_consulta
+from celeste.jobs import agenda_horarios, agendamentos_bi, base_leads, campanhas, disparos, espelho, fechamento_celeste, lembretes, passagens, relatorio_agendamentos, retornos, rotinas_consulta
 
 logging.basicConfig(level=logging.INFO)
 app = FastAPI(title="Celeste · Jobs")
@@ -87,6 +87,12 @@ def job_rotinas_consulta(dry_run: bool = False):
 def job_relatorio_agendamentos(dry_run: bool = False):
     """Consultas marcadas no dia e no mês por 'marcado por', para os celulares de relatorio_agendamentos.destinatarios (11/12/2026)."""
     return relatorio_agendamentos.rodar(dry_run=dry_run)
+
+
+@app.post("/jobs/agenda-horarios")
+def job_agenda_horarios(dry_run: bool = False):
+    """Horários livres e agendamentos da Dra. Luciana e do Dr. Lucas -> bronze.tisaude_agenda_horarios (18/12/2026)."""
+    return agenda_horarios.rodar(dry_run=dry_run)
 
 
 @app.post("/jobs/agendamentos-bi")
