@@ -147,8 +147,11 @@ marc AS (
   --     a consulta é de outra pessoa com celular próprio) ou, sem registro, do celular do cadastro; (2) marcado pela Celeste DEPOIS da última leitura e ainda fora da base: vale o registro dela
   --     até a leitura seguinte (aí a base assume; status e cancelamento vêm da base). Comparecimento e venda só pela base.
   -- 12/12/2026: uma linha por AGENDAMENTO (consulta), numeradas por contato na ordem em que foram marcadas.
-  SELECT *, ROW_NUMBER() OVER (PARTITION BY contato ORDER BY data_marcacao, marcado_em, id_agendamento) AS ordem
-  FROM (
+  -- 18/12/2026 (clínica): REMARCAÇÃO no mesmo dia (mesmo paciente do TI Saúde, mesmo contato, mesmo dia de marcação) conta UMA vez,
+  -- fica o último agendamento (maior id), como no relatório de agendamentos. Caso: paciente desmarcou a Dra. e marcou o Dr. 7 min depois.
+  -- Consulta de OUTRA pessoa na mesma conversa (outro paciente) continua contando.
+  SELECT * EXCEPT (id_paciente), ROW_NUMBER() OVER (PARTITION BY contato ORDER BY data_marcacao, marcado_em, id_agendamento) AS ordem
+  FROM (SELECT * FROM (
     SELECT
       COALESCE(ac.contato, CONCAT('55', NULLIF(REGEXP_REPLACE(CAST(a.celular_sem_ddd AS STRING), r'[^0-9]', ''), ''))) AS contato,
       a.id AS id_agendamento,
@@ -156,7 +159,7 @@ marc AS (
          TIMESTAMP(DATETIME(o.data_original, TIME '23:59:59'), 'America/Sao_Paulo'),   -- editado depois: vale o fim do dia original
          COALESCE(a.marcacao_hora, TIMESTAMP(DATETIME(DATE(a.marcacao), TIME '23:59:59'), 'America/Sao_Paulo'))) AS marcado_em,
       IF(DATE(a.marcacao) >= DATE '2026-12-01' AND o.data_original < DATE(a.marcacao), o.data_original, DATE(a.marcacao)) AS data_marcacao,
-      DATE(a.data) AS data_consulta, a.status
+      DATE(a.data) AS data_consulta, a.status, a.idPcte AS id_paciente
     FROM `vertical-theory-489419-a7.gold.atendimentos` a
     LEFT JOIN agend_celeste ac ON ac.id_agendamento = a.id
     LEFT JOIN orig_tisaude o ON o.id = a.id
@@ -166,12 +169,14 @@ marc AS (
       AND NOT REGEXP_CONTAINS(UPPER(COALESCE(a.nome, '')), r'\bTESTE\b')   -- 09/12/2026: agendamento de teste da Celeste ("TESTE API STATUS - APAGAR")
       AND DATE(a.marcacao) <= CURRENT_DATE('America/Sao_Paulo')   -- até hoje (08/12/2026)
     UNION ALL
-    SELECT ac.contato, ac.id_agendamento, ac.agendado_em, DATE(ac.agendado_em, 'America/Sao_Paulo'), ac.data_consulta, CAST(NULL AS INT64)
+    SELECT ac.contato, ac.id_agendamento, ac.agendado_em, DATE(ac.agendado_em, 'America/Sao_Paulo'), ac.data_consulta, CAST(NULL AS INT64), CAST(NULL AS INT64)
     FROM agend_celeste ac
     WHERE ac.agendado_em > (SELECT em FROM leitura_tisaude)
       AND ac.id_agendamento NOT IN (SELECT id FROM `vertical-theory-489419-a7.gold.atendimentos` WHERE id IS NOT NULL)
   )
   WHERE contato NOT IN (SELECT contato FROM teste)
+  QUALIFY ROW_NUMBER() OVER (PARTITION BY contato, data_marcacao, COALESCE(CAST(id_paciente AS STRING), CAST(id_agendamento AS STRING))
+                             ORDER BY id_agendamento DESC) = 1)
 ),
 marc_lead AS (   -- a 1ª consulta de cada contato: é a linha do lead no funil (template que levou a ela, status 'Agendado', venda)
   SELECT contato, marcado_em, data_marcacao, data_consulta,
