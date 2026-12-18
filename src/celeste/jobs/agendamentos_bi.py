@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Resumo "Agendamentos" pela REGRA DO BI (17/12/2026, pedido da Tecnologia: "esse total deve utilizar a mesma regra do BI, sempre").
 
-Todo dia às 20h30, pelo número antigo, para `relatorio_agendamentos.destinatarios` (texto livre: só chega com a janela de 24 h aberta).
+18/12/2026 (Tecnologia): às 2h e às 6h, com o DIA ANTERIOR (as bases da clínica passaram a atualizar à meia-noite). Antes: 20h30. Pelo número antigo, para `relatorio_agendamentos.destinatarios` (texto livre: só chega com a janela de 24 h aberta).
 
   • Leads Novos: celulares distintos da gold.leads criados no dia (DATE(created_at), como o Power BI: a medida [Leads]).
   • Total de Agendamentos: gold.atendimentos, tipo_agendamento_novo = 'Consulta', DATE(marcacao) = dia (todas as atendentes, com
@@ -14,7 +14,7 @@ Todo dia às 20h30, pelo número antigo, para `relatorio_agendamentos.destinatar
 from __future__ import annotations
 
 import logging
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from celeste.comum import config
@@ -68,6 +68,12 @@ def calcular(bq, dia: date) -> tuple[dict, dict]:
     return n, janelas
 
 
+def dia_do_resumo(agora: datetime) -> date:
+    """Antes do meio-dia o resumo é do dia anterior (rodadas das 2h e das 6h); depois, do próprio dia."""
+    local = agora.astimezone(FUSO)
+    return local.date() - timedelta(days=1) if local.hour < 12 else local.date()
+
+
 def rodar(dry_run: bool = False, agora: datetime | None = None) -> dict:
     c = dict(config.parametros().get("relatorio_agendamentos") or {})
     if not c.get("ativo", False):
@@ -75,7 +81,7 @@ def rodar(dry_run: bool = False, agora: datetime | None = None) -> dict:
     from google.cloud import bigquery
     from celeste.ferramentas import meta
     agora = agora or datetime.now(timezone.utc)
-    dia = agora.astimezone(FUSO).date()
+    dia = dia_do_resumo(agora)
     n, janelas = calcular(bigquery.Client(project=config.PROJETO_GCP), dia)
     texto = montar(dia, n, janelas)
     resumo = {"dia": dia.isoformat(), "texto": texto, "enviados": 0, "erros": [], "dry_run": dry_run}

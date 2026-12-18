@@ -788,6 +788,15 @@ def test_resumo_agendamentos_pela_regra_do_bi():
                              "", "Marcação Fluxo:", "Hoje: 29,6%", "05du: 23,2%", "10du: 19,0%", "20du: 18,4%", "Mês atual: 20,1%"])
 
 
+def test_resumo_agendamentos_dia_anterior_de_madrugada():
+    """18/12/2026: resumo às 2h e às 6h com o dia anterior."""
+    from datetime import date, datetime, timezone
+    from celeste.jobs import agendamentos_bi as ab
+    assert ab.dia_do_resumo(datetime(2026, 12, 19, 5, 0, tzinfo=timezone.utc)) == date(2026, 12, 18)   # 02h BRT
+    assert ab.dia_do_resumo(datetime(2026, 12, 19, 9, 0, tzinfo=timezone.utc)) == date(2026, 12, 18)   # 06h BRT
+    assert ab.dia_do_resumo(datetime(2026, 12, 18, 23, 30, tzinfo=timezone.utc)) == date(2026, 12, 18)  # 20h30 BRT
+
+
 def test_agenda_horarios_linhas_livres_e_agendados():
     from datetime import date, datetime, timezone
     from celeste.jobs import agenda_horarios as ah
