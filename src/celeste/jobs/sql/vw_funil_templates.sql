@@ -32,6 +32,12 @@
 -- (orig_tisaude). Vale para o que a base mostra como marcado de 01/12/2026 em diante; outubro e novembro ficam como publicados.
 -- Gerada pelo espelho noturno (celeste.jobs.espelho); a fonte é este arquivo no repositório.
 WITH
+-- 18/12/2026 (clínica: "os dados têm que estar atualizados no mesmo horário da base do TI Saúde, para os agendamentos baterem"):
+-- TODO o funil (envios, respostas, lead novo, disponibilizações, opt-out, vendas) vai só até a última carga da gold.atendimentos
+-- (MAX(data_atualizacao), o "Atualizado em" do Power BI). Antes: até a hora em que o espelho rodou.
+corte AS (
+  SELECT TIMESTAMP(MAX(data_atualizacao), 'America/Sao_Paulo') AS em FROM `vertical-theory-489419-a7.gold.atendimentos`
+),
 etapas AS (
   SELECT * FROM UNNEST([
     STRUCT('T1' AS codigo, 1 AS ordem, CAST(NULL AS STRING) AS anterior, 0 AS prazo_dias),
@@ -49,20 +55,20 @@ teste AS (
 disp AS (   -- base da Celeste no funil da clínica
   SELECT contato, MIN(data_disponibilizacao) AS data_disponibilizacao
   FROM `vertical-theory-489419-a7.automacoes.leads_disponibilizados_diario`
-  WHERE frente = 'Perdidos IA' AND data_disponibilizacao <= CURRENT_DATE('America/Sao_Paulo')   -- até hoje (08/12/2026)
+  WHERE frente = 'Perdidos IA' AND data_disponibilizacao <= DATE((SELECT em FROM corte), 'America/Sao_Paulo')   -- até hoje (08/12/2026)
   GROUP BY contato
 ),
 base_mes AS (   -- 02/12/2026: leads na base diária da Celeste, por mês (D-1)
   SELECT CAST(contato AS STRING) AS contato, DATE_TRUNC(data_execucao, MONTH) AS mes, MIN(data_execucao) AS data_na_base
   FROM `vertical-theory-489419-a7.automacoes.resgate_leads_diario`
-  WHERE frente = 'Perdidos IA' AND data_execucao <= CURRENT_DATE('America/Sao_Paulo')   -- até hoje (08/12/2026)
+  WHERE frente = 'Perdidos IA' AND data_execucao <= DATE((SELECT em FROM corte), 'America/Sao_Paulo')   -- até hoje (08/12/2026)
     AND CAST(contato AS STRING) NOT IN (SELECT contato FROM teste)
   GROUP BY 1, 2
 ),
 optout AS (
   SELECT CAST(celular AS STRING) AS contato FROM `vertical-theory-489419-a7.ia_atendimento.leads` WHERE opt_out
   UNION DISTINCT
-  SELECT CAST(contato AS STRING) FROM `vertical-theory-489419-a7.ia_atendimento.conversas` WHERE opt_out AND (opt_out_em IS NULL OR opt_out_em <= CURRENT_TIMESTAMP())
+  SELECT CAST(contato AS STRING) FROM `vertical-theory-489419-a7.ia_atendimento.conversas` WHERE opt_out AND (opt_out_em IS NULL OR opt_out_em <= (SELECT em FROM corte))
 ),
 envios AS (
   SELECT
@@ -75,7 +81,7 @@ envios AS (
   FROM `vertical-theory-489419-a7.ia_atendimento.leads` l, UNNEST(JSON_QUERY_ARRAY(l.templates_enviados)) x
   WHERE JSON_VALUE(x, '$.codigo') IS NOT NULL
     AND CAST(l.celular AS STRING) NOT IN (SELECT contato FROM teste)
-    AND TIMESTAMP(JSON_VALUE(x, '$.em')) <= CURRENT_TIMESTAMP()   -- até agora (08/12/2026)
+    AND TIMESTAMP(JSON_VALUE(x, '$.em')) <= (SELECT em FROM corte)   -- até agora (08/12/2026)
 ),
 envios_ord AS (
   SELECT e.*,
@@ -87,7 +93,7 @@ msgs_lead AS (
   SELECT m._id AS msg_id, CAST(c.contato AS STRING) AS contato, m.recebido_em, m.botao, m.contexto_wamid, m.tipo
   FROM `vertical-theory-489419-a7.ia_atendimento.mensagens` m
   JOIN `vertical-theory-489419-a7.ia_atendimento.conversas` c ON c._id = m._pai_id
-  WHERE m.direcao = 'lead' AND m.recebido_em IS NOT NULL AND m.recebido_em <= CURRENT_TIMESTAMP()   -- até agora (08/12/2026)
+  WHERE m.direcao = 'lead' AND m.recebido_em IS NOT NULL AND m.recebido_em <= (SELECT em FROM corte)   -- até agora (08/12/2026)
     AND NOT COALESCE(m.importada, FALSE)   -- 09/12/2026: conversa da recepção copiada para a Celeste (passagem) não é resposta a ela
 ),
 escrita_pos_template AS (   -- 09/12/2026: mensagem escrita (não botão) DEPOIS do 1º template da Celeste ao lead
@@ -171,7 +177,8 @@ marc AS (
     UNION ALL
     SELECT ac.contato, ac.id_agendamento, ac.agendado_em, DATE(ac.agendado_em, 'America/Sao_Paulo'), ac.data_consulta, CAST(NULL AS INT64), CAST(NULL AS INT64)
     FROM agend_celeste ac
-    WHERE ac.agendado_em > (SELECT em FROM leitura_tisaude)
+    WHERE FALSE   -- 18/12/2026: desligado; o funil vai só até a última carga do TI Saúde (corte), então não há marcação 'depois da leitura'
+      AND ac.agendado_em > (SELECT em FROM leitura_tisaude)
       AND ac.id_agendamento NOT IN (SELECT id FROM `vertical-theory-489419-a7.gold.atendimentos` WHERE id IS NOT NULL)
   )
   WHERE contato NOT IN (SELECT contato FROM teste)
@@ -203,7 +210,7 @@ vendas AS (
     DATE(v.data_venda) AS data_venda, v.valor_total, v.macro_produto
   FROM `vertical-theory-489419-a7.silver.vendas` v
   WHERE v.tipo_consulta = 'RESGATE' AND UPPER(v.marcadopor) = 'CELESTE MARIA' AND DATE(v.data_venda) >= DATE '2026-10-28'
-    AND DATE(v.data_venda) <= CURRENT_DATE('America/Sao_Paulo')   -- até hoje (08/12/2026)
+    AND DATE(v.data_venda) <= DATE((SELECT em FROM corte), 'America/Sao_Paulo')   -- até hoje (08/12/2026)
 ),
 venda_lead AS (
   SELECT ma.contato,
@@ -283,7 +290,7 @@ conv_atual AS (
 status_ia_celeste AS (
   SELECT ch.conversa_id, MAX(ch.em) AS em
   FROM `vertical-theory-489419-a7.ia_atendimento.chamadas_ia` ch, UNNEST(JSON_QUERY_ARRAY(ch.ferramentas)) f
-  WHERE JSON_VALUE(f, '$.nome') = 'atualizar_status' AND ch.em <= CURRENT_TIMESTAMP()
+  WHERE JSON_VALUE(f, '$.nome') = 'atualizar_status' AND ch.em <= (SELECT em FROM corte)
   GROUP BY ch.conversa_id
 ),
 ultima_msg_lead AS (
@@ -322,8 +329,9 @@ ln_base AS (
     MIN(IF(m.direcao = 'celeste' AND m.recebido_em >= c.lead_novo_em, m.recebido_em, NULL)) AS primeira_celeste_em,
     ARRAY_AGG(c.status IGNORE NULLS ORDER BY c.lead_novo_em DESC LIMIT 1)[SAFE_OFFSET(0)] AS status_conversa
   FROM `vertical-theory-489419-a7.ia_atendimento.conversas` c
-  LEFT JOIN `vertical-theory-489419-a7.ia_atendimento.mensagens` m ON m._pai_id = c._id AND m.recebido_em <= CURRENT_TIMESTAMP()
-  WHERE c.lead_novo = TRUE AND NOT COALESCE(c.teste, FALSE) AND c.lead_novo_em IS NOT NULL AND c.lead_novo_em <= CURRENT_TIMESTAMP()
+  CROSS JOIN corte k
+  LEFT JOIN `vertical-theory-489419-a7.ia_atendimento.mensagens` m ON m._pai_id = c._id AND m.recebido_em <= k.em
+  WHERE c.lead_novo = TRUE AND NOT COALESCE(c.teste, FALSE) AND c.lead_novo_em IS NOT NULL AND c.lead_novo_em <= (SELECT em FROM corte)
     AND CAST(c.contato AS STRING) NOT IN (SELECT contato FROM teste)
   GROUP BY 1
 ),
@@ -399,7 +407,7 @@ SELECT
   COALESCE(vl.teve_venda, FALSE) AS teve_venda,
   vl.data_venda,
   COALESCE(vl.faturamento, 0) AS faturamento,
-  CURRENT_DATE('America/Sao_Paulo') AS dados_ate,
+  DATE((SELECT em FROM corte), 'America/Sao_Paulo') AS dados_ate,   -- 18/12/2026: dia da última carga do TI Saúde
   CURRENT_TIMESTAMP() AS calculado_em,
   CAST(NULL AS DATE) AS data_na_base
 FROM linhas l
@@ -421,7 +429,7 @@ SELECT
   FALSE, FALSE, FALSE, FALSE, NULL, NULL, NULL, NULL,                          -- entregue … tipo_resposta
   FALSE, FALSE, FALSE, NULL,                                                   -- com_interesse … mensagens_do_lead
   FALSE, NULL, NULL, FALSE, FALSE, FALSE, NULL, FALSE, NULL, 0,                -- marcou … faturamento
-  CURRENT_DATE('America/Sao_Paulo'), CURRENT_TIMESTAMP(), b.data_na_base
+  DATE((SELECT em FROM corte), 'America/Sao_Paulo'), CURRENT_TIMESTAMP(), b.data_na_base
 FROM base_mes b
 LEFT JOIN disp d ON d.contato = b.contato
 LEFT JOIN status_lead sl ON sl.contato = b.contato
@@ -452,7 +460,7 @@ SELECT
   ms.data_consulta < CURRENT_DATE('America/Sao_Paulo') OR COALESCE(ms.compareceu, FALSE),
   COALESCE(ms.compareceu, FALSE), ms.data_comparecimento,
   COALESCE(vl.teve_venda, FALSE), vl.data_venda, COALESCE(vl.faturamento, 0),
-  CURRENT_DATE('America/Sao_Paulo'), CURRENT_TIMESTAMP(), CAST(NULL AS DATE)
+  DATE((SELECT em FROM corte), 'America/Sao_Paulo'), CURRENT_TIMESTAMP(), CAST(NULL AS DATE)
 FROM marc_lead ms
 LEFT JOIN disp d ON d.contato = ms.contato
 LEFT JOIN venda_lead vl ON vl.contato = ms.contato
@@ -476,7 +484,7 @@ SELECT
   IF(ln.primeira_resposta_em IS NOT NULL, 'Texto livre', NULL),               -- entregue … tipo_resposta
   FALSE, FALSE, ln.primeira_resposta_em IS NOT NULL, ln.qtd,                  -- com_interesse … mensagens_do_lead
   FALSE, NULL, NULL, FALSE, FALSE, FALSE, NULL, FALSE, NULL, 0,                -- marcou … faturamento
-  CURRENT_DATE('America/Sao_Paulo'), CURRENT_TIMESTAMP(), CAST(NULL AS DATE)
+  DATE((SELECT em FROM corte), 'America/Sao_Paulo'), CURRENT_TIMESTAMP(), CAST(NULL AS DATE)
 FROM ln_linha ln
 LEFT JOIN status_lead sl ON sl.contato = ln.contato
 WHERE ln.contato NOT IN (SELECT contato FROM marc_lead WHERE contato NOT IN (SELECT contato FROM marc_atrib))
