@@ -77,7 +77,7 @@ deploy_jobs() {
   agendar celeste-rotinas-consulta "0 7-19 * * *"  /jobs/rotinas-consulta   # lembretes da consulta agendada (C48/C24/CHOJ); nasce PAUSADO
   agendar celeste-retornos      "*/5 * * * *"     /jobs/retornos         # retorno combinado, qualquer dia/hora; a cada 5 min (02/11/2026, antes todo minuto); LIGADO em 02/11
   agendar celeste-agendamentos-bi "30 20 * * *" /jobs/agendamentos-bi   # 17/12/2026 (Tecnologia): resumo Agendamentos pela regra do BI, 20h30
-  agendar celeste-fechamento "50 7,20 * * *" /jobs/fechamento-celeste   # 17/12/2026 (Tecnologia): fechamento da Celeste, 7h50 = dia anterior, 20h50 = parcial do dia
+  agendar celeste-fechamento "50 7 * * *" /jobs/fechamento-celeste   # 17/12/2026 (Tecnologia): fechamento da Celeste só às 7h50 (dia anterior); a parcial das 20h50 foi desligada a pedido dele (o resumo das 20h30 substitui)
   agendar celeste-relatorio-agendamentos "0 0,10-23 * * *" /jobs/relatorio-agendamentos   # 11/12/2026 (Tecnologia): consultas marcadas por "marcado por", de hora em hora das 10h às 00h
   agendar celeste-aquecer-cache "0,50 * * * *"     /jobs/aquecer-cache   # 24 h (01/11/2026): parar à noite fazia o cache morrer e ser regravado às 6h (US$ 0,91 > 7 pings)
   # mantém o orquestrador acordado (GET /status, sem custo de modelo): sem isso a instância desliga após ~15 min ocioso
