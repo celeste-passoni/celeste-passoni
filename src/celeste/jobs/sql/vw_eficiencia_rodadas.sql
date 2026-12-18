@@ -66,8 +66,22 @@ msgs AS (   -- conversa com a Celeste (sem a equipe, sem o que foi copiado da re
     AND CAST(c.contato AS STRING) NOT IN (SELECT contato FROM teste)
 ),
 -- turnos: blocos de mensagens seguidas do mesmo lado; o tempo de resposta é o intervalo até o bloco seguinte
+-- 18/12/2026 (clínica: tempo de resposta da Celeste estava inflado por ~30 casos):
+--   * template enviado no meio da conversa quebra o turno (antes o lead que escreveu dias antes "esperava" até o template);
+--   * reação (emoji) do lead não é mensagem esperando resposta; o tempo da Celeste conta da ÚLTIMA mensagem do lead no bloco
+--     (ela não responde despedida/"ok"; quando o lead volta a escrever, ela responde em segundos);
+--   * envio manual pelo painel (equipe) não é resposta da Celeste.
 seq AS (
-  SELECT *, LAG(direcao) OVER (PARTITION BY conversa_id ORDER BY recebido_em, msg_id) AS dir_ant FROM msgs
+  SELECT *, LAG(direcao) OVER (PARTITION BY conversa_id ORDER BY recebido_em, msg_id) AS dir_ant
+  FROM (
+    SELECT * FROM msgs
+    UNION ALL
+    SELECT m._id, CAST(c.contato AS STRING), c._id, m.direcao, m.recebido_em, m.botao, m.tipo, m.modelo, FALSE, FALSE
+    FROM `vertical-theory-489419-a7.ia_atendimento.mensagens` m
+    JOIN `vertical-theory-489419-a7.ia_atendimento.conversas` c ON c._id = m._pai_id
+    WHERE m.direcao = 'template' AND m.recebido_em >= (SELECT em FROM inicio) AND m.recebido_em <= CURRENT_TIMESTAMP()
+      AND NOT COALESCE(c.teste, FALSE) AND CAST(c.contato AS STRING) NOT IN (SELECT contato FROM teste)
+  )
 ),
 seq_bloco AS (
   SELECT *, COUNTIF(dir_ant IS NULL OR dir_ant != direcao)
@@ -79,15 +93,20 @@ blocos AS (
     MIN(recebido_em) AS ini, MAX(recebido_em) AS fim,
     LOGICAL_AND(botao IS NOT NULL) AS so_botao,
     LOGICAL_AND(lembrete) AS so_lembrete,
-    LOGICAL_OR(STARTS_WITH(COALESCE(modelo, ''), 'fluxo')) AS automatica
+    LOGICAL_OR(STARTS_WITH(COALESCE(modelo, ''), 'fluxo')) AS automatica,
+    MAX(IF(COALESCE(tipo, '') != 'reaction', recebido_em, NULL)) AS fim_sem_reacao,   -- 18/12/2026
+    LOGICAL_OR(STARTS_WITH(COALESCE(modelo, ''), 'manual')) AS manual                 -- 18/12/2026
   FROM seq_bloco GROUP BY conversa_id, bloco
 ),
 turnos AS (
   SELECT b1.conversa_id, b1.contato, b1.direcao AS quem_esperava_resposta, b1.ini, b1.fim, b1.so_botao,
     b2.ini AS respondido_em, b2.automatica AS resposta_automatica, b2.so_lembrete AS resposta_e_lembrete,
-    IF(b1.direcao = 'lead', TIMESTAMP_DIFF(b2.ini, b1.ini, SECOND), TIMESTAMP_DIFF(b2.ini, b1.fim, SECOND)) AS segundos
+    IF(b1.direcao = 'lead', TIMESTAMP_DIFF(b2.ini, b1.fim_sem_reacao, SECOND), TIMESTAMP_DIFF(b2.ini, b1.fim, SECOND)) AS segundos,
+    b1.fim_sem_reacao
   FROM blocos b1
   JOIN blocos b2 ON b2.conversa_id = b1.conversa_id AND b2.bloco = b1.bloco + 1
+  WHERE b1.direcao IN ('lead', 'celeste') AND b2.direcao IN ('lead', 'celeste')            -- 18/12/2026: template no meio = sem turno
+    AND NOT (b1.direcao = 'lead' AND (b1.fim_sem_reacao IS NULL OR b2.manual))             -- 18/12/2026: só reação / resposta manual
 ),
 -- leads com quem a Celeste falou sem template antes
 celeste_primeira AS (
