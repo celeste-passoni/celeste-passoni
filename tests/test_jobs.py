@@ -776,3 +776,13 @@ def test_fechamento_celeste_mensagem():
     assert txt.splitlines()[-3:] == ["Acumulado Dezembro Celeste: 5", "Sendo, 2 de Leads Novos e 3 Leads +24h", "Dra. Luciana: 3 | Dr. Lucas: 2"]
     txt = fc.montar(d, False, datetime(2026, 12, 17, 0, 0, tzinfo=timezone.utc), cel, {3: "Luciana"}, 0, 0, Counter({"pediu_pessoa": 2}))
     assert txt.startswith("Parcial do dia (16/12/2026, até 21h00):") and txt.count("----") == 3 and "Encaminhados a recepção: 2" in txt and "Cohort: —" in txt
+
+def test_resumo_agendamentos_pela_regra_do_bi():
+    """17/12/2026: formato fixado pelo usuário; números pela gold (regra do BI)."""
+    from datetime import date
+    from celeste.jobs import agendamentos_bi as ab
+    txt = ab.montar(date(2026, 12, 17), {"leads": 54, "total": 16, "celeste": 11, "celeste_novos": 4},
+                    {"05du": 0.231746, "10du": 0.190209, "20du": 0.184133, "Mês Atual": 0.201123, "30du": 0.17})
+    assert txt == "\n".join(["Agendamentos | 17 Dez", "Leads Novos: 54", "Total de Agendamentos: 16 (Marc. Fluxo: 29,6%)",
+                             "Total de Agendamentos Celeste: 11 (Marc. Fluxo: 20,4%)", "Agendamentos Leads Novos Celeste: 4 (Cohort D0: 7,4%)",
+                             "", "Marcação Fluxo:", "Hoje: 29,6%", "05du: 23,2%", "10du: 19,0%", "20du: 18,4%", "Mês atual: 20,1%"])
