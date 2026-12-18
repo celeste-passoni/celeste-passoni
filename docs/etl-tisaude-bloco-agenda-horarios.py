@@ -15,9 +15,15 @@ print("\n🗓️ Consultando horários livres da agenda (Dra. Luciana e Dr. Luca
 # (ou Secret Manager "tisaude-hash-paciente", o mesmo que a Celeste usa).
 HASH_PACIENTE = os.environ.get("HASH_PACIENTE")
 if not HASH_PACIENTE:
-    from google.cloud import secretmanager
-    HASH_PACIENTE = secretmanager.SecretManagerServiceClient().access_secret_version(
-        name=f"projects/{PROJECT}/secrets/tisaude-hash-paciente/versions/latest").payload.data.decode().strip()
+    # Lê o segredo pela API REST do Secret Manager (sem precisar do pacote google-cloud-secret-manager)
+    import base64
+    import google.auth
+    from google.auth.transport.requests import AuthorizedSession
+    credenciais, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
+    resp_segredo = AuthorizedSession(credenciais).get(
+        f"https://secretmanager.googleapis.com/v1/projects/{PROJECT}/secrets/tisaude-hash-paciente/versions/latest:access")
+    resp_segredo.raise_for_status()
+    HASH_PACIENTE = base64.b64decode(resp_segredo.json()["payload"]["data"]).decode().strip()
 
 PROFISSIONAIS_AGENDA = [  # id do USUÁRIO (horasDisponiveis) e id do CALENDÁRIO (agenda)
     {"profissional": "Dra. Luciana", "id_usuario": 29110, "id_calendario": 1},
