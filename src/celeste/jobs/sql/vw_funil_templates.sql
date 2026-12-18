@@ -306,6 +306,33 @@ status_lead AS (   -- status do painel (leads.status_ia), com 'Em conversa - Int
     LEFT JOIN ultima_msg_lead uml ON uml.contato = CAST(l.celular AS STRING)
   )
 ),
+-- 18/12/2026 (clínica: "preciso do funil completo da Celeste, novo e perdido tudo junto na mesma coluna"): o LEAD NOVO (chegou e
+-- foi direto para a Celeste, sem template) passa a ser um lead do funil como os outros: disponibilizado no dia em que chegou,
+-- CHAMADO quando a Celeste mandou a 1ª mensagem (Leads Chamados sobe com os leads novos, decisão da clínica), entregue junto,
+-- RESPONDEU / texto livre quando escreveu depois da 1ª mensagem dela (antes de qualquer template). Linha na etapa T1 com
+-- codigo_fluxo 'Lead novo'. Se ele cai na esteira e recebe template, as linhas do template seguem normais; as contagens são de
+-- lead distinto, então ele conta uma vez só.
+ln_base AS (
+  SELECT CAST(c.contato AS STRING) AS contato, MIN(c.lead_novo_em) AS lead_novo_em,
+    MIN(IF(m.direcao = 'celeste' AND m.recebido_em >= c.lead_novo_em, m.recebido_em, NULL)) AS primeira_celeste_em,
+    ARRAY_AGG(c.status IGNORE NULLS ORDER BY c.lead_novo_em DESC LIMIT 1)[SAFE_OFFSET(0)] AS status_conversa
+  FROM `vertical-theory-489419-a7.ia_atendimento.conversas` c
+  LEFT JOIN `vertical-theory-489419-a7.ia_atendimento.mensagens` m ON m._pai_id = c._id AND m.recebido_em <= CURRENT_TIMESTAMP()
+  WHERE c.lead_novo = TRUE AND NOT COALESCE(c.teste, FALSE) AND c.lead_novo_em IS NOT NULL AND c.lead_novo_em <= CURRENT_TIMESTAMP()
+    AND CAST(c.contato AS STRING) NOT IN (SELECT contato FROM teste)
+  GROUP BY 1
+),
+ln_resp AS (   -- 1ª mensagem do lead depois da 1ª mensagem da Celeste (e antes do 1º template, se houver)
+  SELECT b.contato, MIN(ml.recebido_em) AS primeira_resposta_em, COUNT(*) AS qtd
+  FROM ln_base b
+  JOIN msgs_lead ml ON ml.contato = b.contato AND ml.recebido_em > b.primeira_celeste_em
+  LEFT JOIN (SELECT contato, MIN(enviado_em) AS pe FROM envios GROUP BY contato) e ON e.contato = b.contato
+  WHERE e.pe IS NULL OR ml.recebido_em < e.pe
+  GROUP BY 1
+),
+ln_linha AS (
+  SELECT b.*, r.primeira_resposta_em, r.qtd FROM ln_base b LEFT JOIN ln_resp r ON r.contato = b.contato
+),
 em_uso AS (   -- versão em uso de cada etapa (para as linhas sem envio)
   SELECT codigo, template FROM `vertical-theory-489419-a7.ia_atendimento.templates_de_para` WHERE em_uso
 ),
@@ -406,11 +433,15 @@ SELECT
   -- Se o lead novo não marca em 24 h, entra na esteira, recebe o T1 e a marcação dele passa a ser a linha normal do template.
   'T1', 1, IF(ln.contato IS NOT NULL, 'Lead novo', 'Sem template'),   -- 14/12/2026 (noite, clínica): lead novo também na coluna T1 (a tabela do Power BI só mostra T1–T3)
   NULL, NULL, NULL, NULL, NULL, NULL,   -- etapa … envio_na_etapa (09/12: 'Sem template' fica na coluna T1 do Power BI; codigo_fluxo identifica)
-  FALSE, FALSE, NULL,
-  COALESCE(DATE(ml.primeira, 'America/Sao_Paulo'), ms.data_marcacao), DATE_TRUNC(COALESCE(DATE(ml.primeira, 'America/Sao_Paulo'), ms.data_marcacao), MONTH),
-  NULL,                                                                        -- disponibilizado … status_entrega (data_envio = 1º contato; chamado continua FALSE)
-  FALSE, FALSE, FALSE, FALSE, NULL, NULL, NULL, NULL,                          -- entregue … tipo_resposta
-  FALSE, FALSE, ml.contato IS NOT NULL, ml.qtd,                               -- com_interesse … mensagens_do_lead (texto_livre: o lead escreveu para a Celeste)
+  ln.contato IS NOT NULL, COALESCE(ln.primeira_celeste_em IS NOT NULL, FALSE), ln.primeira_celeste_em,   -- 18/12: lead novo = disponibilizado e chamado
+  COALESCE(DATE(ln.primeira_celeste_em, 'America/Sao_Paulo'), DATE(ml.primeira, 'America/Sao_Paulo'), ms.data_marcacao),
+  DATE_TRUNC(COALESCE(DATE(ln.primeira_celeste_em, 'America/Sao_Paulo'), DATE(ml.primeira, 'America/Sao_Paulo'), ms.data_marcacao), MONTH),
+  NULL,                                                                        -- disponibilizado … status_entrega (data_envio = 1ª msg da Celeste ao lead novo / 1º contato)
+  COALESCE(ln.primeira_celeste_em IS NOT NULL, FALSE), FALSE, FALSE,          -- entregue, lido, falhou
+  COALESCE(ln.primeira_resposta_em IS NOT NULL, FALSE), ln.primeira_resposta_em,
+  ROUND(TIMESTAMP_DIFF(ln.primeira_resposta_em, ln.primeira_celeste_em, MINUTE) / 60, 1), NULL,
+  IF(ln.primeira_resposta_em IS NOT NULL, 'Texto livre', NULL),               -- respondeu … tipo_resposta
+  FALSE, FALSE, IF(ln.contato IS NOT NULL, ln.primeira_resposta_em IS NOT NULL, ml.contato IS NOT NULL), COALESCE(ln.qtd, ml.qtd),   -- texto_livre: lead novo = escreveu depois da 1ª msg da Celeste
   TRUE, ms.data_marcacao, ms.data_consulta,
   DATE_TRUNC(ms.data_consulta, MONTH) = DATE_TRUNC(ms.data_marcacao, MONTH),
   ms.data_consulta < CURRENT_DATE('America/Sao_Paulo') OR COALESCE(ms.compareceu, FALSE),
@@ -422,9 +453,28 @@ LEFT JOIN disp d ON d.contato = ms.contato
 LEFT JOIN venda_lead vl ON vl.contato = ms.contato
 LEFT JOIN status_lead sl ON sl.contato = ms.contato
 LEFT JOIN (SELECT contato, MIN(recebido_em) AS primeira, COUNT(*) AS qtd FROM msgs_lead GROUP BY contato) ml ON ml.contato = ms.contato
-LEFT JOIN (SELECT DISTINCT CAST(contato AS STRING) AS contato FROM `vertical-theory-489419-a7.ia_atendimento.conversas`
-           WHERE lead_novo = TRUE AND NOT COALESCE(teste, FALSE)) ln ON ln.contato = ms.contato
+LEFT JOIN ln_linha ln ON ln.contato = ms.contato   -- 18/12/2026: era a lista de contatos lead novo; agora traz o funil dele
 WHERE ms.contato NOT IN (SELECT contato FROM marc_atrib)
+UNION ALL
+-- 18/12/2026: lead novo SEM marcação fora de template (não marcou, ou marcou depois de um template: a marcação fica na linha do
+-- template). Uma linha T1 'Lead novo' com disponibilizado/chamado/entregue/respondeu; marcou FALSE.
+SELECT
+  ln.contato, COALESCE(sl.status_lead, ln.status_conversa, 'Em conversa'),
+  DATE(ln.lead_novo_em, 'America/Sao_Paulo'), DATE_TRUNC(DATE(ln.lead_novo_em, 'America/Sao_Paulo'), MONTH),
+  'T1', 1, 'Lead novo', NULL, NULL, NULL, NULL, NULL, NULL,                   -- etapa … envio_na_etapa
+  TRUE, ln.primeira_celeste_em IS NOT NULL, ln.primeira_celeste_em,
+  DATE(COALESCE(ln.primeira_celeste_em, ln.lead_novo_em), 'America/Sao_Paulo'),
+  DATE_TRUNC(DATE(COALESCE(ln.primeira_celeste_em, ln.lead_novo_em), 'America/Sao_Paulo'), MONTH), NULL,   -- disponibilizado … status_entrega
+  ln.primeira_celeste_em IS NOT NULL, FALSE, FALSE,
+  ln.primeira_resposta_em IS NOT NULL, ln.primeira_resposta_em,
+  ROUND(TIMESTAMP_DIFF(ln.primeira_resposta_em, ln.primeira_celeste_em, MINUTE) / 60, 1), NULL,
+  IF(ln.primeira_resposta_em IS NOT NULL, 'Texto livre', NULL),               -- entregue … tipo_resposta
+  FALSE, FALSE, ln.primeira_resposta_em IS NOT NULL, ln.qtd,                  -- com_interesse … mensagens_do_lead
+  FALSE, NULL, NULL, FALSE, FALSE, FALSE, NULL, FALSE, NULL, 0,                -- marcou … faturamento
+  CURRENT_DATE('America/Sao_Paulo'), CURRENT_TIMESTAMP(), CAST(NULL AS DATE)
+FROM ln_linha ln
+LEFT JOIN status_lead sl ON sl.contato = ln.contato
+WHERE ln.contato NOT IN (SELECT contato FROM marc_lead WHERE contato NOT IN (SELECT contato FROM marc_atrib))
 ),
 tudo AS (
 SELECT * FROM saida
