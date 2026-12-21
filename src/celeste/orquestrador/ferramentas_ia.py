@@ -579,8 +579,19 @@ def _executar(nome: str, e: dict, ctx: Contexto) -> Any:
             ctx.conversa["agendamentos_adicionais"] = extras
             ctx.atualizar({"agendamentos_adicionais": extras})
             return {"ok": True, "aviso": "cancelada só a consulta da outra pessoa; a de quem fala continua marcada"}
-        ctx.atualizar({"status": "Irá nos retornar", "id_agendamento_tisaude": None, "motivo_cancelamento": motivo, "solucao_oferecida": solucao,
-                       "horarios_oferecidos": []})
+        campos = {"status": "Irá nos retornar", "id_agendamento_tisaude": None, "motivo_cancelamento": motivo, "solucao_oferecida": solucao,
+                  "horarios_oferecidos": [], "consulta_desmarcada_em": datetime.now(timezone.utc)}
+        if ctx.conversa.get("canal") == "mktzap":
+            # 21/12/2026 (clínica): consulta que a Celeste marcou e o paciente desmarcou é da equipe de consultas canceladas. Depois da
+            # despedida o atendimento vai para a caixinha dela no MarketZap (mktzap.setor_por_motivo.consulta_desmarcada) e a Celeste
+            # sai da conversa; o lead não recebe mais template nem lembrete dela.
+            campos.update({"status": "Encaminhado à recepção", "motivo_encaminhamento": "consulta_desmarcada", "aberta": False})
+            ctx.atualizar(campos)
+            ctx.encerrar = True
+            return {"ok": True, "aviso": "consulta desmarcada. Depois da sua despedida o atendimento passa para a equipe da clínica que cuida de "
+                                         "consultas desmarcadas: confirme o cancelamento em um balão, despeça-se com carinho e NÃO ofereça horários, "
+                                         "não faça pergunta e não diga que você vai retornar"}
+        ctx.atualizar(campos)
         return {"ok": True}
 
     if nome == "encaminhar_recepcao":

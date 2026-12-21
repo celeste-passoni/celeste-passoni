@@ -54,3 +54,24 @@ def test_retorno_combinado_com_a_recepcao():
     assert passagem.data_do_retorno({**tri, "retorno_em": "2026-12-01"}, date(2026, 12, 21)) is None
     sem_data = passagem._parse_triagem('{"assumir": false, "motivo": "retorno_combinado", "retorno_em": null}')
     assert sem_data["assumir"] is True and sem_data["motivo"] == "lead_em_aberto"
+
+
+def test_consulta_desmarcada_pelo_paciente_vai_para_a_equipe_de_canceladas():
+    from unittest.mock import MagicMock
+    from celeste.ferramentas import canal
+    from celeste.orquestrador import ferramentas_ia
+    pedido = {"id_agendamento": 1, "motivo_do_lead": "imprevisto", "solucao_oferecida": "remarcar sexta 10h", "lead_confirmou_apos_solucao": True}
+
+    def _rodar(conv):
+        ts = MagicMock()
+        ctx = ferramentas_ia.Contexto(conv, "5511999990000", ts, lambda cep: {}, lambda c: "w", lambda m, r: None, lambda campos: conv.update(campos))
+        saida, erro = ferramentas_ia.executar("cancelar", dict(pedido), ctx)
+        assert not erro and ts.cancelar.called
+        return ctx
+    mz = {"id": "c1", "canal": "mktzap", "status": "Agendado", "aberta": True}
+    ctx = _rodar(mz)
+    assert mz["status"] == "Encaminhado à recepção" and mz["motivo_encaminhamento"] == "consulta_desmarcada" and mz["aberta"] is False and ctx.encerrar
+    assert canal.setor_da_passagem("consulta_desmarcada") == 38306
+    antigo = {"id": "c2", "canal": "meta", "status": "Agendado", "aberta": True}   # número antigo: sem caixinha, segue como antes
+    ctx = _rodar(antigo)
+    assert antigo["status"] == "Irá nos retornar" and not ctx.encerrar
