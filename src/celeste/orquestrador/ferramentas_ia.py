@@ -128,6 +128,28 @@ FERRAMENTAS: list[dict] = [
 ]
 
 
+import re as _re_duvida
+def _palavras_duvida(texto: str) -> set:
+    return {w for w in _re_duvida.findall(r"[a-zà-ú0-9]{4,}", (texto or "").lower())}
+
+
+def juntar_duvida(pendentes: list, nova: str) -> list:
+    """21/12/2026: a mesma dúvida era anotada de novo a cada vez que o lead voltava ao assunto (8 linhas iguais no painel).
+    Se a nova repete uma já registrada (metade das palavras em comum), ela SUBSTITUI a antiga; dúvida diferente entra como nova linha."""
+    pn = _palavras_duvida(nova)
+    saida, trocou = [], False
+    for d in pendentes:
+        pd = _palavras_duvida(d)
+        igual = bool(pn and pd) and len(pn & pd) / min(len(pn), len(pd)) >= 0.5
+        if igual:
+            if not trocou:
+                saida.append(nova)
+                trocou = True
+        else:
+            saida.append(d)
+    return saida if trocou else saida + [nova]
+
+
 def proxima_foto(bloco: dict, slug: str, enviadas: list, geral: list | None = None):
     """(slug, arquivo) da próxima foto ainda não enviada; 'geral' percorre os tratamentos da lista `geral`. None se acabou."""
     ordem = list(geral or []) if slug == "geral" else [slug]
@@ -657,7 +679,7 @@ def _executar(nome: str, e: dict, ctx: Contexto) -> Any:
                 "aviso": f"A imagem (com várias condições) sai logo depois do seu primeiro balão. No balão seguinte diga que a {item['nome']} é {item['posicao']} e pergunte se se parece com o que ele está vivendo. Não confirme nem negue diagnóstico depois."}
 
     if nome == "sinalizar_revisao":
-        pend = list(ctx.conversa.get("duvidas_pendentes") or []) + [e["duvida"][:300]]
+        pend = juntar_duvida(ctx.conversa.get("duvidas_pendentes") or [], e["duvida"][:300])
         # 21/12/2026 (clínica, caso da barba): a resposta depende da CLÍNICA, não do lead. `pendente_clinica` tira a conversa dos
         # lembretes ("Aguardo seu retorno", "Fulano?") até a equipe marcar a pendência como resolvida no painel.
         ctx.atualizar({"revisar": True, "revisar_motivo": "dúvida fora da base de conhecimento", "duvidas_pendentes": pend,

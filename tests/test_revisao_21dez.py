@@ -75,3 +75,13 @@ def test_consulta_desmarcada_pelo_paciente_vai_para_a_equipe_de_canceladas():
     antigo = {"id": "c2", "canal": "meta", "status": "Agendado", "aberta": True}   # número antigo: sem caixinha, segue como antes
     ctx = _rodar(antigo)
     assert antigo["status"] == "Irá nos retornar" and not ctx.encerrar
+
+
+def test_duvida_repetida_nao_empilha():
+    from celeste.orquestrador.ferramentas_ia import juntar_duvida
+    a = "Lead Joana Sousa é médica e quer trabalhar com tricologia na clínica. Pediu um contato para falar sobre vagas e captação de profissionais."
+    b = "Lead Joana Ferreira Silva Sousa (médica, já com consulta marcada) pediu o contato do setor responsável pela captação de profissionais, quer trabalhar com tricologia na clínica."
+    assert juntar_duvida([a], b) == [b]
+    c = "Paciente perguntou se pode levar acompanhante menor de idade no dia do procedimento."
+    assert juntar_duvida([a], c) == [a, c]
+    assert juntar_duvida([a, a, c], b) == [b, c]
