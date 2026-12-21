@@ -229,7 +229,8 @@ def _resumo_conversa(c: dict) -> dict:
             "campanha": c.get("campanha"), "rotulo": tpl.env.globals["rotulo_frente"](c.get("frente"), c.get("campanha")),
             "status": c.get("status"), "modo": c.get("modo", "ia"), "aberta": bool(c.get("aberta")),
             "ultima_texto": u.get("texto") or "", "ultima_direcao": u.get("direcao"), "ultima_em": _json_dt(u.get("em") or c.get("ultima_msg_lead_em") or c.get("criado_em")),
-            "nao_lida": _nao_lida(c), "revisar": bool(c.get("revisar")), "teste": bool(c.get("teste"))}
+            "nao_lida": _nao_lida(c), "revisar": bool(c.get("revisar")), "teste": bool(c.get("teste")),
+            "pendente_clinica": bool(c.get("pendente_clinica"))}
 
 
 def _numeros_teste() -> set:
@@ -321,6 +322,7 @@ def api_conversa(cid: str, _=Depends(autenticar)):
              "videos_enviados": c.get("videos_enviados") or [], "orientacoes_enviadas": c.get("orientacoes_enviadas") or 0,
              "orientado_recepcao_em": _json_dt(c.get("orientado_recepcao_em")), "janela_24h_ate": _json_dt(c.get("janela_24h_ate")),
              "custo": round(sum(x.get("custo_usd", 0) for x in chamadas), 4), "respostas_ia": len(chamadas), "revisar": bool(c.get("revisar")),
+             "pendente_clinica": bool(c.get("pendente_clinica")), "duvidas_pendentes": c.get("duvidas_pendentes") or [],
              "teste": _e_teste(c, _numeros_teste()), "tisaude_real": c.get("tisaude_simulado") is False, "simulacoes": c.get("simulacoes_tisaude") or []}
     return JSONResponse({"ficha": ficha, "mensagens": msgs})
 
@@ -347,6 +349,16 @@ def api_orientar(cid: str, _=Depends(autenticar)):
 def api_lida(cid: str, _=Depends(autenticar)):
     """Tira a marcação de pendente sem responder (marca como lida até a próxima mensagem do lead)."""
     db.collection("conversas").document(cid).set({"lida_em": datetime.now(timezone.utc) + timedelta(seconds=1)}, merge=True)
+    return JSONResponse({"ok": True})
+
+
+@app.post("/api/conversas/{cid}/pendencia")
+def api_pendencia(cid: str, _=Depends(autenticar)):
+    """21/12/2026: a equipe resolveu a dúvida que a Celeste sinalizou. Sai o "pendente clínica" e os lembretes voltam a valer."""
+    ref = db.collection("conversas").document(cid)
+    c = ref.get().to_dict() or {}
+    ref.set({"pendente_clinica": False, "pendente_clinica_resolvida_em": datetime.now(timezone.utc), "revisar": False,
+             "duvidas_resolvidas": (c.get("duvidas_resolvidas") or []) + (c.get("duvidas_pendentes") or []), "duvidas_pendentes": []}, merge=True)
     return JSONResponse({"ok": True})
 
 

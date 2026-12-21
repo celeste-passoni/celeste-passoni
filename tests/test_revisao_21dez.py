@@ -1,0 +1,56 @@
+# -*- coding: utf-8 -*-
+"""Correções de 21/12/2026 (revisão das conversas de 19 a 21/12)."""
+from datetime import date, datetime, timedelta, timezone
+
+from celeste.jobs import lembretes, passagem
+from celeste.orquestrador import lembretes_texto, motor, silencio
+
+AGORA = datetime(2026, 12, 21, 15, 0, tzinfo=timezone.utc)
+
+
+def _etapa(texto, **extra):
+    return lembretes_texto.etapa({"ultima": {"direcao": "celeste", "texto": texto}, **extra})
+
+
+def test_lembrete_do_cadastro_so_quando_ha_reserva():
+    assert _etapa("Me passa o seu CPF, por gentileza, que eu localizo o seu cadastro aqui.") != "cadastro"
+    assert _etapa("O horário das 17h acabou de ser reservado por outro paciente enquanto eu concluía o seu cadastro. Tenho na quinta, "
+                  "21/01, às 15h, ou na terça, 26/01, às 13h. Qual dos dois fica melhor para você?", horarios_oferecidos=[1]) == "horarios"
+    assert _etapa("Perfeito! Para eu reservar a terça, 26/01, às 13h, me informa o seu nome completo e o seu CPF, por gentileza?") == "cadastro"
+    assert _etapa("Agora me passa o seu nome completo, sem abreviações, por gentileza?", horarios_oferecidos=[1]) == "cadastro"
+
+
+def test_endereco_da_clinica_corrigido():
+    assert motor.corrigir_endereco("Av. República do Língano, 886, Moema") == "Av. República do Líbano, 886, Moema"
+    assert motor.corrigir_endereco("Avenida República do Líbano, 886") == "Avenida República do Líbano, 886"
+
+
+def test_resposta_automatica():
+    auto = "Olá, Fulana Advocacia agradece seu contato. Por favor, deixe seu nome e assunto. Em breve será atendido."
+    assert silencio.e_resposta_automatica(auto)
+    assert silencio.e_resposta_automatica("Agradecemos sua mensagem. Não estamos disponíveis no momento, mas entraremos em contato assim que possível.")
+    assert not silencio.e_resposta_automatica("Oi, agradeço o contato mas não tenho interesse")
+    assert not silencio.e_resposta_automatica("Qual o horário de atendimento de vocês?")
+    tpl = {"direcao": "template", "tipo": "template", "texto": "Olá"}
+    lead = lambda t: {"direcao": "lead", "tipo": "text", "texto": t}
+    assert silencio.so_respostas_automaticas([tpl, lead(auto)]) == (True, False)
+    assert silencio.so_respostas_automaticas([lead("Quero marcar uma consulta"), tpl, lead(auto)]) == (True, True)
+    assert silencio.so_respostas_automaticas([tpl, lead(auto), lead("oi, sou eu")]) == (False, False)
+
+
+def test_pendente_clinica_fica_fora_dos_lembretes():
+    conv = {"frente": "leads_perdidos", "aberta": True, "modo": "ia", "status": "Em conversa", "pendente_clinica": True,
+            "ultima": {"direcao": "celeste", "em": AGORA - timedelta(hours=3), "texto": "Vou confirmar com a equipe"},
+            "ultima_msg_lead_em": AGORA - timedelta(hours=3), "janela_24h_ate": AGORA + timedelta(hours=20)}
+    ok, motivo = lembretes.elegivel(conv, AGORA)
+    assert not ok and motivo == "pendente da clínica"
+
+
+def test_retorno_combinado_com_a_recepcao():
+    tri = passagem._parse_triagem('{"assumir": true, "motivo": "retorno_combinado", "retorno_em": "2027-01-05", "resumo": "x", "pendencia": "y"}')
+    assert tri["assumir"] is False and tri["retorno_em"] == "2027-01-05"
+    assert passagem.data_do_retorno(tri, date(2026, 12, 21)) == date(2027, 1, 11)     # dentro do recesso: vai para o dia da volta
+    assert passagem.data_do_retorno({**tri, "retorno_em": "2027-02-01"}, date(2026, 12, 21)) == date(2027, 2, 1)
+    assert passagem.data_do_retorno({**tri, "retorno_em": "2026-12-01"}, date(2026, 12, 21)) is None
+    sem_data = passagem._parse_triagem('{"assumir": false, "motivo": "retorno_combinado", "retorno_em": null}')
+    assert sem_data["assumir"] is True and sem_data["motivo"] == "lead_em_aberto"

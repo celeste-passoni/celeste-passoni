@@ -51,7 +51,14 @@ def etapa(conv: dict) -> str:
     texto = (u.get("texto") or "").lower()
     if "assista com calma" in texto or conv.get("ultimo_fluxo") == "t2_quero_video":   # 05/11/2026: logo depois do vídeo do T2
         return "video"
-    if any(k in texto for k in ("dados abaixo", "pré-cadastro", "pre-cadastro", "cep", "nome completo", "cadastro", "seus dados", "os dados")):
+    # 21/12/2026 (casos reais): "me passa o seu CPF que eu localizo o seu cadastro" (quem já é paciente) e "o horário foi reservado
+    # por outro paciente enquanto eu concluía o seu cadastro... qual dos dois?" recebiam "fico no aguardo dos seus dados para fazer a
+    # reserva do seu horário". O lembrete do cadastro só vale quando a Celeste PEDIU os dados para RESERVAR um horário.
+    pede_dados = any(k in texto for k in ("nome completo", "cpf"))
+    pede_cadastro = any(k in texto for k in ("dados abaixo", "pré-cadastro", "pre-cadastro", "seus dados", "os dados"))   # frases do cadastro da reserva
+    oferece_horario = bool(_HORA.search(texto)) and "?" in texto and any(k in texto for k in ("qual dos", "qual fica", "algum desses", "fica melhor", "prefere"))
+    pede_cep = bool(_re.search(r"\bcep\b", texto))   # CEP só é pedido no cadastro da reserva
+    if (pede_dados or pede_cep or pede_cadastro) and not oferece_horario and (pede_cep or pede_cadastro or any(k in texto for k in ("reserv", "agend")) or conv.get("horarios_oferecidos")):
         return "cadastro"
     if _HORA.search(texto) and any(k in texto for k in ("horário", "horario", "reserv", "atende", "tenho às", "terei")) and conv.get("status") != "Agendado":
         return "horarios"

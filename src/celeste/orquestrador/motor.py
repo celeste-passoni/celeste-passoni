@@ -73,6 +73,15 @@ def limpar_pontuacao(texto: str) -> str:
     return "\n".join(out)
 
 
+_ENDERECO_ERRADO = _re.compile(r"\b(Av\.?|Avenida)\s+Rep[úu]blica\s+do\s+L(?!íbano\b)[A-Za-zÀ-ÿ]+", _re.I)
+
+
+def corrigir_endereco(texto: str) -> str:
+    """21/12/2026 (caso real, final 0208): a confirmação da consulta saiu com "Av. República do Língano". O nome da avenida é
+    conferido pelo código antes do envio: qualquer grafia diferente de "Líbano" é corrigida."""
+    return _ENDERECO_ERRADO.sub(lambda m: f"{m.group(1)} República do Líbano", texto)
+
+
 def separar_baloes(texto: str) -> list[str]:
     partes = [p.strip() for p in texto.replace("\r", "").split("\n---") if p.strip()]
     partes = [p[3:].strip() if p.startswith("---") else p for p in partes]
@@ -198,7 +207,7 @@ class Motor:
                     messages.append({"role": "user", "content": "[sistema] Sua resposta anterior continha apenas marcação de ferramenta e não foi enviada ao lead. "
                                                                 "As ferramentas já foram executadas. Escreva agora só as mensagens para o lead."})
                     continue
-                baloes = sem_repetidos(separar_baloes(texto_acumulado))
+                baloes = [corrigir_endereco(b) for b in sem_repetidos(separar_baloes(texto_acumulado))]
                 # 30/11/2026: relatório interno escrito pelo modelo depois das ferramentas (caso final 6775) não vai para o lead
                 internos = [b for b in baloes if saneamento.e_relatorio_interno(b)]
                 if internos:

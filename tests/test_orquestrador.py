@@ -663,7 +663,7 @@ def test_video_e_adiado_para_depois_dos_baloes():
     import inspect
     src = inspect.getsource(oapp._responder)
     # 15/10/2026: 1º balão → mídia → resto do texto; no máximo 3 envios contando a mídia
-    assert "videos_pendentes" in src and src.index("_balao(baloes[0], False)") < src.index("\n    _midia()\n") < src.index("for texto in baloes[1:]")
+    assert "videos_pendentes" in src and src.index("_balao(baloes[0], False)") < src.index("\n        _midia()\n") < src.index("for texto in baloes[1:]")
     assert "max_texto = max(1, 3 - n_midia)" in src
     assert oapp.MAX_ARQUIVOS_SEGUIDOS == 2 and "del videos_pendentes[limite_arquivos:]" in src
     assert oapp.MAX_ARQUIVOS_REFERENCIAS == 4 and '"antonella_tosti" in videos_pendentes' in src   # 17/12/2026: fotos/referências = até 3 fotos + Antonella   # 06/11/2026: no máximo 2 arquivos seguidos

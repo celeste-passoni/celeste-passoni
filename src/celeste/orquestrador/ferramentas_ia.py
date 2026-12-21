@@ -647,7 +647,10 @@ def _executar(nome: str, e: dict, ctx: Contexto) -> Any:
 
     if nome == "sinalizar_revisao":
         pend = list(ctx.conversa.get("duvidas_pendentes") or []) + [e["duvida"][:300]]
-        ctx.atualizar({"revisar": True, "revisar_motivo": "dúvida fora da base de conhecimento", "duvidas_pendentes": pend})
+        # 21/12/2026 (clínica, caso da barba): a resposta depende da CLÍNICA, não do lead. `pendente_clinica` tira a conversa dos
+        # lembretes ("Aguardo seu retorno", "Fulano?") até a equipe marcar a pendência como resolvida no painel.
+        ctx.atualizar({"revisar": True, "revisar_motivo": "dúvida fora da base de conhecimento", "duvidas_pendentes": pend,
+                       "pendente_clinica": True, "pendente_clinica_em": datetime.now(timezone.utc)})
         return {"ok": True, "aviso": "equipe avisada; diga ao lead que vai confirmar e retornar"}
 
     if nome == "registrar_nome":   # 28/10/2026: cadastro com nome de empresa; a mensagem fixa do "Agora não" saiu "Entendo, Ecolife!"

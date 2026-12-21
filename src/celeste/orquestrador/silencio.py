@@ -105,3 +105,42 @@ def motivo(msgs: list[dict]) -> str | None:
         if not em_c or not em_l or (em_l - em_c) > JANELA_SAUDACAO:
             return None
     return "despedida do lead depois da despedida da Celeste"
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 21/12/2026 (clínica): resposta automática do WhatsApp Business de quem recebeu o template ("Tatiana Ribeiro advocacia agradece
+# seu contato...", "Não estamos disponíveis no momento...", "Seja bem-vinda à ... Como posso te ajudar?"). A Celeste respondia ao
+# robô e ainda mandava lembrete. Agora: sem resposta. Se o contato NUNCA escreveu nada de verdade, é "Não é lead" e a caixinha
+# fecha no MarketZap; se já tinha conversado (é lead, só o aparelho responde sozinho), a Celeste só não responde ao robô.
+# Texto já normalizado (minúsculas, sem acento, sem pontuação). Só formas de empresa; nada que uma pessoa escreveria numa conversa.
+# ---------------------------------------------------------------------------------------------------------------------
+_AUTOMATICA = re.compile(
+    r"\b(mensagem|resposta) automatica\b"
+    r"|\bagradec\w+ (o |a )?(seu|sua|teu|tua|pelo|pela) (contato|mensagem)\b|\bagradecemos (o |a )?(contato|mensagem)\b"
+    r"|\bnao estamos disponiveis\b|\bestamos (fora do|em) horario\b|\bfora do (nosso )?horario de (atendimento|funcionamento)\b"
+    r"|\b(nosso|o) horario de (atendimento|funcionamento) e\b|\bentraremos em contato\b|\bretornaremos\b|\bresponderemos\b"
+    r"|\bem breve (sera|voce sera) atendid[oa]\b|\bdeixe (seu|sua|o seu|a sua) (nome|mensagem|recado)\b"
+    r"|\bseja (muito )?bem vind[oa]s?\b.*\bcomo (posso|podemos) (te |lhe )?ajudar\b"
+    r"|\bfaca (o )?seu agendamento\b.*\blink\b")
+
+
+def e_resposta_automatica(texto: str) -> bool:
+    """True se o texto é a resposta automática de um WhatsApp Business (ausência, saudação de empresa)."""
+    t = abertura._normalizar(texto)
+    return len(t) >= 30 and bool(_AUTOMATICA.search(t))
+
+
+def so_respostas_automaticas(msgs: list[dict]) -> tuple[bool, bool]:
+    """(as mensagens novas do lead são todas automáticas?, ele já escreveu algo de verdade antes?). `msgs` em ordem cronológica."""
+    i = len(msgs)
+    while i > 0 and msgs[i - 1].get("direcao") == "lead":
+        i -= 1
+    novas, antes = msgs[i:], msgs[:i]
+    if not novas or not all(m.get("tipo") == "text" and e_resposta_automatica(m.get("texto") or "") for m in novas):
+        return False, False
+
+    def _real(m: dict) -> bool:
+        if m.get("direcao") != "lead" or m.get("tipo") == "reaction":
+            return False
+        return m.get("tipo") != "text" or not e_resposta_automatica(m.get("texto") or "")
+    return True, any(_real(m) for m in antes)

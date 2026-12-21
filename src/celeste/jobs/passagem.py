@@ -179,18 +179,46 @@ A Celeste NÃO deve assumir (assumir=false) quando a conversa mostra claramente 
 - "recusou": o contato disse que não quer, não tem interesse, pediu para não receber mais mensagens, ou já resolveu em outro lugar;
 - "ja_agendou": a consulta já foi marcada ou confirmada nesta conversa (dia e horário combinados);
 - "ja_paciente": é paciente da clínica tratando de retorno, tratamento em andamento, receita, exame, medicação, pagamento de tratamento;
-- "nao_e_lead": fornecedor, vendedor, candidato a vaga, engano, spam, assunto que não é consulta para si ou para alguém da família.
+- "nao_e_lead": fornecedor, vendedor, candidato a vaga, engano, spam, assunto que não é consulta para si ou para alguém da família;
+- "retorno_combinado": o contato disse QUANDO volta a falar ou a marcar, com uma data ou um período definido ("em janeiro",
+  "depois das férias", "mês que vem", "depois do dia 10", "semana que vem"), e a conversa parou aí. Preencha "retorno_em" com o
+  primeiro dia desse período (AAAA-MM-DD), contando a partir de HOJE. "Vou ver e te retorno", "vou pensar", sem dizer quando,
+  NÃO é retorno combinado (é lead_em_aberto).
 Em todos os outros casos a Celeste deve assumir (assumir=true), com motivo "lead_em_aberto": pediu informação, perguntou valor,
-achou caro, disse que ia pensar, ficou de retornar, parou de responder, ou a recepção nem respondeu. Na dúvida, assumir=true.
+achou caro, disse que ia pensar, ficou de retornar sem dizer quando, parou de responder, ou a recepção nem respondeu. Na dúvida, assumir=true.
 Conversa vazia ou só com mensagens automáticas: assumir=true, motivo "sem_conversa".
 
 Responda SOMENTE com um JSON, sem texto antes ou depois:
-{"assumir": true|false, "motivo": "lead_em_aberto|sem_conversa|recusou|ja_agendou|ja_paciente|nao_e_lead",
+{"assumir": true|false, "motivo": "lead_em_aberto|sem_conversa|recusou|ja_agendou|ja_paciente|nao_e_lead|retorno_combinado",
+ "retorno_em": "AAAA-MM-DD, só no motivo retorno_combinado; senão null",
  "resumo": "até 4 frases: o que o contato procura (queixa, para quem), o que a recepção já informou (valor, modalidades, horários), objeções ou dúvidas dele",
  "pendencia": "1 frase: o que ficou em aberto por último (pergunta sem resposta, de quem é a vez de falar)",
  "nome_atendente": "primeiro nome com que a atendente se apresentou, ou null"}"""
 
-MOTIVOS = {"lead_em_aberto", "sem_conversa", "recusou", "ja_agendou", "ja_paciente", "nao_e_lead"}
+MOTIVOS = {"lead_em_aberto", "sem_conversa", "recusou", "ja_agendou", "ja_paciente", "nao_e_lead", "retorno_combinado"}
+STATUS_RETORNO = "Vamos retornar na data solicitada"
+
+
+def data_do_retorno(tri: Optional[dict], hoje: date) -> Optional[date]:
+    """21/12/2026 (clínica, caso real): a lead combinou com a recepção voltar em janeiro e recebeu três templates em dezembro.
+    Dia em que a Celeste retoma: o que a triagem leu na conversa, nunca antes de amanhã, e nunca dentro do recesso (vai para o
+    dia da volta). None = não há retorno combinado com data que dê para usar (o lead segue como lead em aberto)."""
+    if not tri or tri.get("motivo") != "retorno_combinado":
+        return None
+    try:
+        dia = date.fromisoformat(str(tri.get("retorno_em") or "")[:10])
+    except ValueError:
+        return None
+    if dia <= hoje or dia > hoje + timedelta(days=180):
+        return None
+    r = (config.parametros().get("clinica") or {}).get("recesso_fim_de_ano") or {}
+    try:
+        ultimo, volta = date.fromisoformat(str(r.get("ultimo_dia_atendimento"))), date.fromisoformat(str(r.get("retorno")))
+        if ultimo < dia < volta:
+            dia = volta
+    except ValueError:
+        pass
+    return dia
 
 
 def _parse_triagem(texto: str) -> Optional[dict]:
@@ -204,7 +232,13 @@ def _parse_triagem(texto: str) -> Optional[dict]:
     if not isinstance(d, dict) or "assumir" not in d:
         return None
     motivo = str(d.get("motivo") or "").strip()
+    retorno = str(d.get("retorno_em") or "").strip()[:10] if motivo == "retorno_combinado" else ""
+    if motivo == "retorno_combinado" and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", retorno):
+        motivo, d["assumir"] = "lead_em_aberto", True   # sem data não dá para combinar nada: segue como lead em aberto
+    elif motivo == "retorno_combinado":
+        d["assumir"] = False
     return {"assumir": bool(d["assumir"]), "motivo": motivo if motivo in MOTIVOS else ("lead_em_aberto" if d["assumir"] else "outro"),
+            "retorno_em": retorno or None,
             "resumo": str(d.get("resumo") or "").strip()[:900], "pendencia": str(d.get("pendencia") or "").strip()[:300],
             "nome_atendente": (str(d["nome_atendente"]).strip()[:40] if d.get("nome_atendente") else None)}
 
@@ -221,7 +255,7 @@ def triar(cliente, mensagens: list[dict], agora: Optional[datetime] = None) -> d
         resp = cliente.messages.create(
             model=modelo, max_tokens=500, thinking={"type": "disabled"}, output_config={"effort": "low"},
             system=[{"type": "text", "text": TRIAGEM_SYSTEM, "cache_control": {"type": "ephemeral"}}],
-            messages=[{"role": "user", "content": "CONVERSA (hora de São Paulo):\n" + transcricao(mensagens) + "\n\nJSON:"}])
+            messages=[{"role": "user", "content": f"HOJE: {agora.astimezone(FUSO).strftime('%Y-%m-%d')}\n\nCONVERSA (hora de São Paulo):\n" + transcricao(mensagens) + "\n\nJSON:"}])
     except Exception as e:   # noqa: BLE001
         log.warning("triagem: modelo falhou (%s)", e)
         return {**base, "assumir": None, "erro": f"{type(e).__name__}: {str(e)[:160]}", "modelo": modelo}
@@ -318,6 +352,14 @@ def avaliar(lead: dict, agora: datetime, *, mz, ts, agendados: Optional[set[int]
         campos["triagem"] = tri
     if tri.get("assumir") is None:
         return Avaliacao("pular", "triagem_pendente", estado, tri, campos)
+    if tri.get("motivo") == "retorno_combinado":
+        dia = data_do_retorno(tri, agora.astimezone(FUSO).date())
+        if dia is None:   # a data já passou (ou não serve): vale como lead em aberto, a Celeste aborda
+            tri = {**tri, "assumir": True}
+        else:
+            # sai da esteira de templates; no dia combinado o job de retornos envia o "como combinamos, estou retomando"
+            campos.update({"status_ia": STATUS_RETORNO, "proximo_recontato_em": dia.isoformat(), "retorno_combinado_com_recepcao_em": agora})
+            return Avaliacao("pular", "retorno_combinado", estado, tri, campos)
     if not tri["assumir"]:
         return Avaliacao("pular", "triagem_nao_assumir", estado, tri, campos)
     if estado.aberto and estado.janela_aberta(agora) and c.get("continuar_pelo_contexto", True):

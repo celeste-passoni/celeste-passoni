@@ -59,6 +59,8 @@ def elegivel(conv: dict, agora: datetime) -> tuple[bool, str]:
         return False, "fechada/humano/opt-out"
     if conv.get("status") in STATUS_FINAIS and not cancelada_pela_clinica(conv):
         return False, f"status {conv.get('status')}"
+    if conv.get("pendente_clinica"):   # 21/12/2026: quem deve a resposta é a clínica (dúvida fora da base), não o lead
+        return False, "pendente da clínica"
     ultima = conv.get("ultima") or {}
     if ultima.get("direcao") not in ("celeste", "template"):
         return False, "última mensagem não é da Celeste"
@@ -172,6 +174,8 @@ def elegivel_template(conv: dict, agora: datetime, cfg: dict | None = None) -> t
         return False, "fechada/humano/opt-out"
     if conv.get("status") not in set(cfg.get("status_conversa") or ["Em conversa"]) and not cancelada_pela_clinica(conv):
         return False, f"status {conv.get('status')}"
+    if conv.get("pendente_clinica"):
+        return False, "pendente da clínica"
     em_tl = conv.get("lembrete_template_em")
     if em_tl:
         # 19/11/2026 (clínica): o TL era 1 por conversa; quem respondia ao TL e parava de novo (escolhendo horário) ficava sem nada.
@@ -199,7 +203,7 @@ def deve_encerrar(conv: dict, agora: datetime, cfg: dict | None = None) -> bool:
     """Recebeu o template, não respondeu e passou o prazo: fecha a conversa."""
     cfg = cfg or _cfg_template()
     em = conv.get("lembrete_template_em")
-    if not em or not conv.get("aberta") or conv.get("modo", "ia") != "ia":
+    if not em or not conv.get("aberta") or conv.get("modo", "ia") != "ia" or conv.get("pendente_clinica"):
         return False
     if conv.get("status") not in set(cfg.get("status_conversa") or ["Em conversa"]) and not cancelada_pela_clinica(conv):
         return False

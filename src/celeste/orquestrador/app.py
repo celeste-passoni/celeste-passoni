@@ -243,6 +243,7 @@ def _responder(p: Pedido):
     if bloqueio:
         return bloqueio
 
+    _esperar_envio_em_andamento(ref, conv)
     lido_em = datetime.now(timezone.utc)   # tudo o que o lead mandar depois deste instante o modelo não viu nesta resposta
     historico, ultimo_wamid = _historico(ref, mt)
     if historico and historico[-1]["role"] != "user" and _reposicionar_nao_lidas(ref):
@@ -305,6 +306,13 @@ def _responder(p: Pedido):
             ref.set({"aberta": False}, merge=True)
             _finalizar_no_mktzap(ref, conv, mt, "finalizar_nao_e_lead", "não é lead")
         return {"ok": True, "enviado": 0, "sem_resposta": calar}
+
+    # 21/12/2026 (clínica): resposta automática de WhatsApp Business não recebe resposta; quem nunca escreveu nada além dela é
+    # "Não é lead" e a caixinha fecha no MarketZap
+    if not continuar:
+        automatica, ja_conversou = silencio.so_respostas_automaticas(_ultimas_mensagens(ref, 60))
+        if automatica:
+            return _responder_resposta_automatica(ref, conv, mt, ja_conversou, texto_lead)
 
     # abertura sem modelo (15/10/2026): conversa nova, não vinda de template, cuja 1ª mensagem é só um cumprimento
     # 08/12/2026: quem chegou por indicação fica com o modelo, que já se apresenta citando quem indicou
@@ -412,11 +420,19 @@ def _responder(p: Pedido):
             except Exception as e:
                 log.warning("antes e depois %s não enviado: %s", d, e)
 
-    if baloes:
-        _balao(baloes[0], False)
-    _midia()
-    for texto in baloes[1:]:
-        _balao(texto, True)
+    # 21/12/2026 (caso real, final 2299): o lead escreveu depois do 1º balão; a tarefa da mensagem nova leu o histórico sem os
+    # balões 2 e 3 (ainda saindo) e repetiu o assunto deles. A marca avisa a tarefa seguinte para esperar (_esperar_envio_em_andamento).
+    if len(baloes) + n_midia > 1:
+        ref.set({"enviando_ate": datetime.now(timezone.utc) + timedelta(seconds=ENVIO_EM_ANDAMENTO_S)}, merge=True)
+    try:
+        if baloes:
+            _balao(baloes[0], False)
+        _midia()
+        for texto in baloes[1:]:
+            _balao(texto, True)
+    finally:
+        if len(baloes) + n_midia > 1:
+            ref.set({"enviando_ate": firestore.DELETE_FIELD}, merge=True)
     if n_midia:   # vídeos e fotos são gravados por outras funções: recebem o mesmo carimbo da resposta
         _carimbar_lido_em(ref, lido_em)
     if conv.get("status") == "Encaminhado à recepção" and ctx.encerrar and getattr(mt, "nome", "meta") == "mktzap":
@@ -460,6 +476,40 @@ def _responder(p: Pedido):
         # na hora, com ou sem balão de despedida. A conversa da Celeste já fica fechada e fora dos lembretes e da esteira.
         _finalizar_no_mktzap(ref, conv, mt, "finalizar_nao_e_lead", "não é lead")
     return {"ok": True, "enviado": enviados, "modelo": res.modelo, "custo_usd": round(res.custo_usd, 5)}
+
+
+ENVIO_EM_ANDAMENTO_S = 60   # validade da marca `enviando_ate` (se a tarefa morrer no meio do envio, a marca caduca sozinha)
+
+
+def _esperar_envio_em_andamento(ref, conv: dict, maximo_s: float = 45.0) -> None:
+    """Outra tarefa está no meio do envio dos balões desta conversa: espera terminar, para o histórico desta resposta já ter
+    tudo o que a Celeste disse. Sem isso, duas respostas seguidas repetem o mesmo assunto (caso real de 19/12/2026)."""
+    ate = conv.get("enviando_ate")
+    inicio = time.time()
+    while ate and ate > datetime.now(timezone.utc) and time.time() - inicio < maximo_s:
+        time.sleep(1.0)
+        ate = (ref.get().to_dict() or {}).get("enviando_ate")
+    if time.time() - inicio >= 1.0:
+        log.info("conversa %s: esperou %.0f s o envio da resposta anterior", conv.get("id"), time.time() - inicio)
+
+
+def _responder_resposta_automatica(ref, conv: dict, mt, ja_conversou: bool, texto_lead: str) -> dict:
+    """21/12/2026 (clínica): o lead "respondeu" com a mensagem automática do WhatsApp Business dele. Nenhuma resposta sai.
+    Nunca escreveu nada de verdade → status "Não é lead", conversa fechada, fora dos lembretes e da esteira, e o atendimento é
+    finalizado no MarketZap. Já tinha conversado (é lead; só o aparelho responde sozinho) → a conversa fica como estava."""
+    agora = datetime.now(timezone.utc)
+    campos = {"pendente_resposta": False, "sem_resposta_em": agora, "sem_resposta_motivo": "resposta automática do WhatsApp do contato"}
+    if ja_conversou:
+        ref.set(campos, merge=True)
+        log.info("resposta automática ignorada (conversa %s; o contato já conversou antes): %r", conv.get("id"), texto_lead[:80])
+        return {"ok": True, "enviado": 0, "sem_resposta": "resposta automática"}
+    campos.update({"status": "Não é lead", "aberta": False, "nao_lead": True, "nao_lead_em": agora, "nao_lead_motivo": "só resposta automática",
+                   "horarios_oferecidos": []})
+    _atualizar_conversa(ref, conv, campos)
+    _espelhar_lead(conv)
+    _finalizar_no_mktzap(ref, conv, mt, "finalizar_nao_e_lead", "não é lead (só resposta automática)")
+    log.info("resposta automática: conversa %s marcada como Não é lead: %r", conv.get("id"), texto_lead[:80])
+    return {"ok": True, "enviado": 0, "sem_resposta": "resposta automática", "status": "Não é lead"}
 
 
 def _outra_resposta_assumiu(ref, conv: dict, versao: str, encerra: bool, desde: datetime) -> str | None:
