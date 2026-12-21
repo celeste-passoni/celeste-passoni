@@ -271,6 +271,7 @@ def _responder(p: Pedido):
     if ultimo_wamid:
         try:
             mt.marcar_lida(ultimo_wamid)
+            mt.mostrar_digitando(ultimo_wamid)
         except Exception:
             pass
     conv["id"] = p.conversa_id
@@ -391,6 +392,11 @@ def _responder(p: Pedido):
 
     def _balao(texto: str, pausa: bool) -> None:
         nonlocal enviados
+        if pausa and ultimo_wamid:
+            try:
+                mt.mostrar_digitando(ultimo_wamid)   # pontinhos de novo entre um balão e outro
+            except Exception:
+                pass
         if pausa and SIMULAR_DELAY:
             time.sleep(min(2.0, 0.5 + len(texto) / 100))  # "digitando" proporcional ao tamanho (teto 2 s)
         wamid = mt.enviar_texto(destino(conv), texto)

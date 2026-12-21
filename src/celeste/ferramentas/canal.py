@@ -386,6 +386,10 @@ class CanalMktZap:
         """Desligado (25/11/2026): a Meta recusa "lida" do app da Celeste no número oficial (code 10, subcode 2593181)."""
         return None
 
+    def mostrar_digitando(self, wamid: str) -> None:
+        """Sem efeito no número oficial: é a mesma chamada do "lida", que a Meta recusa para o app da Celeste."""
+        return None
+
     def baixar_midia(self, media_id: str) -> tuple[bytes, str]:
         return self.meta().baixar_midia(media_id)
 

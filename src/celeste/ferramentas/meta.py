@@ -108,6 +108,15 @@ class Meta:
         except MetaErro as e:  # não é crítico
             log.warning("marcar_lida falhou: %s", e)
 
+    def mostrar_digitando(self, wamid: str) -> None:
+        """21/12/2026: os três pontinhos ("digitando…"). A Meta só aceita junto do "lida" da mensagem recebida; some quando a
+        resposta sai ou depois de 25 s."""
+        try:
+            self._post(f"{self.phone_id}/messages", {"messaging_product": "whatsapp", "status": "read", "message_id": wamid,
+                                                     "typing_indicator": {"type": "text"}})
+        except MetaErro as e:  # não é crítico
+            log.warning("mostrar_digitando falhou: %s", e)
+
     # ----------------------------------------------------------- mídia
     def baixar_midia(self, media_id: str) -> tuple[bytes, str]:
         """Retorna (bytes, mime_type) de uma mídia recebida."""

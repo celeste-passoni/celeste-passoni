@@ -85,3 +85,13 @@ def test_duvida_repetida_nao_empilha():
     c = "Paciente perguntou se pode levar acompanhante menor de idade no dia do procedimento."
     assert juntar_duvida([a], c) == [a, c]
     assert juntar_duvida([a, a, c], b) == [b, c]
+
+
+def test_digitando_vai_junto_do_lida():
+    from unittest.mock import MagicMock
+    from celeste.ferramentas import meta
+    m = meta.Meta(session=MagicMock(), phone_id="123")
+    m._post = MagicMock(return_value={})
+    m.mostrar_digitando("wamid.X")
+    corpo = m._post.call_args[0][1]
+    assert corpo["status"] == "read" and corpo["message_id"] == "wamid.X" and corpo["typing_indicator"] == {"type": "text"}
