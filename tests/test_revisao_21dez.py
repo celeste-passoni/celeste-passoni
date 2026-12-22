@@ -95,3 +95,18 @@ def test_digitando_vai_junto_do_lida():
     m.mostrar_digitando("wamid.X")
     corpo = m._post.call_args[0][1]
     assert corpo["status"] == "read" and corpo["message_id"] == "wamid.X" and corpo["typing_indicator"] == {"type": "text"}
+
+
+def test_relatorio_interno_terceira_pessoa():
+    """22/12/2026 (final 1976): relatório em terceira pessoa depois da ferramenta foi para a lead."""
+    from celeste.orquestrador import saneamento
+    rel = ('Anotei. Vou chamar a Helena na segunda, 18/01/2027, o primeiro dia útil depois do dia 15, que foi a data que ela pediu.\n\n'
+           'O status ficou como "Vamos retornar na data solicitada", então ela não recebe outros lembretes até lá.')
+    assert saneamento.e_relatorio_interno(rel)
+    assert saneamento.e_relatorio_interno("Vou chamar a Helena na segunda.", "Helena Souza")
+    for ok in ("Anotado! Te chamo depois do dia 15/01 para vermos o horário com calma.", "Combinado, Helena! Boa viagem e boas festas 💛",
+               "Qual o status do seu tratamento hoje?", "A consulta é com a Dra. Luciana."):
+        assert not saneamento.e_relatorio_interno(ok, "Helena Souza"), ok
+    assert saneamento.e_relatorio_interno("Respondi à Beatriz com um balão curto, sem insistir.", "BEATRIZ ( Loja Exemplo )")
+    assert not saneamento.e_relatorio_interno("O assunto é a solicitação de consulta da Camila na clínica.", "Camila Prado")
+    assert not saneamento.e_relatorio_interno("A consulta com a Dra. Luciana Passoni é R$ 1.200,00.", "Dra Fulana")

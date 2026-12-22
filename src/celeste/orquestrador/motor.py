@@ -209,10 +209,11 @@ class Motor:
                     continue
                 baloes = [corrigir_endereco(b) for b in sem_repetidos(separar_baloes(texto_acumulado))]
                 # 30/11/2026: relatório interno escrito pelo modelo depois das ferramentas (caso final 6775) não vai para o lead
-                internos = [b for b in baloes if saneamento.e_relatorio_interno(b)]
+                _nome_lead = conversa.get("nome") or conversa.get("nome_lead")
+                internos = [b for b in baloes if saneamento.e_relatorio_interno(b, _nome_lead)]
                 if internos:
                     log.warning("relatório interno filtrado antes do envio (conversa %s): %s", conversa.get("id"), [b[:120] for b in internos])
-                    baloes = [b for b in baloes if not saneamento.e_relatorio_interno(b)]
+                    baloes = [b for b in baloes if b not in internos]
                     usadas.append({"nome": "filtro_relatorio_interno", "entrada": {"baloes": internos}, "saida": "removido", "erro": False, "ms": 0})
                 # 26/10/2026 (aprovado pela clínica): portão antes do envio. Só respostas de risco passam pelo revisor (Haiku).
                 if baloes and portao.ativo() and portao.arriscada(baloes) and not (forcado and "haiku" in forcado):

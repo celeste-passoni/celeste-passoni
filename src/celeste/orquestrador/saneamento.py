@@ -27,12 +27,26 @@ _RELATORIO = re.compile(
     r"\*\*|\b(?:o|ao|do|da|pelo|para o|esse|este|um) lead\b|\blead (?:disse|respondeu|recusou|pediu|não|nao)\b"
     r"|\bmarquei (?:a conversa|como|o status)|\b(?:atualizei|registrei|alterei|mudei) o status|\bpor que esse status"
     r"|\bo que (?:ele|ela) disse\s*:|\bo que eu enviei\s*:|\bsinalizei (?:a|para) (?:revis|equipe)|\bferramenta\b"
-    r"|\bstatus (?:\"|“|')", re.I)
+    r"|\bstatus (?:\"|“|')"
+    # 22/12/2026 (caso real, final 1976): "Anotei. Vou chamar a Helena na segunda... O status ficou como... então ela não
+    # recebe outros lembretes até lá. Não ofereci marcar..." foi para a lead. Falar do status, dos lembretes ou do que
+    # "não ofereci" é sempre texto interno.
+    r"|\bstatus ficou\b|\b(?:outros|mais|novos) lembretes\b|\bnão ofereci\b|\b(?:ele|ela) (?:não recebe|já tinha dito)\b", re.I)
 
 
-def e_relatorio_interno(balao: str) -> bool:
-    """True se o balão é texto interno (relatório do que a IA fez, explicação de status) e nunca deve ir para o lead."""
-    return bool(_RELATORIO.search(balao or ""))
+def e_relatorio_interno(balao: str, nome: str | None = None) -> bool:
+    """True se o balão é texto interno (relatório do que a IA fez, explicação de status) e nunca deve ir para o lead.
+    Com `nome` (primeiro nome do lead), também pega o lead citado em terceira pessoa ("chamar a Helena", "o João pediu")."""
+    if _RELATORIO.search(balao or ""):
+        return True
+    # só com verbo de relato antes ("Respondi à Beatriz", "Vou chamar a Helena"): "a consulta da Camila" é frase normal
+    # quando quem responde no número é outra pessoa (varredura de 4.222 mensagens em 22/12: só os 2 casos reais foram pegos)
+    primeiro = (nome or "").strip().split(" ")[0]
+    if len(primeiro) >= 3:
+        if re.search(r"\b(?:respondi|chamar|chamei|avisei|avisar|expliquei|perguntei|ofereci|enviei|mandei|disse)\s+(?:a|o|à|ao|para a|para o)\s+"
+                     + re.escape(primeiro) + r"\b", balao or "", re.I):
+            return True
+    return False
 
 
 def tem_marcacao(texto: str) -> bool:
